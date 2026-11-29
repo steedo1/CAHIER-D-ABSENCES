@@ -10,7 +10,7 @@ function load(path, mocks = {}) {
   new Function("require", "module", "exports", code)((name) => mocks[name] ?? require(name), loaded, loaded.exports);
   return loaded.exports;
 }
-const production = load("src/lib/production-nexa.ts");
+const production = load("src/lib/production-nexa.ts", { "./school-cards": require("../src/lib/school-cards.ts") });
 const cookieHelpers = load("src/lib/auth/session-cookies.ts");
 const { SESSION_STORAGE_KEY } = cookieHelpers;
 const user = { id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", aud: "authenticated", role: "authenticated", email: "test@example.invalid" };
