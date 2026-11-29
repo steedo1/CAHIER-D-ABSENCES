@@ -75,6 +75,7 @@ for (const level of ["6e", "2ndeA"]) test(`secondary ${level}: saved Arabic comp
     }));
     assert.equal(created.status,200,JSON.stringify(await created.clone().json()));
     const evaluation=db.tables.grade_evaluations.at(-1);
+    assert.equal(evaluation.teacher_id, "77777777-7777-4777-8777-777777777777", "Admin writes on behalf of the assigned teacher, not their own account");
     Object.assign(evaluation,{is_published:true,publication_status:"published",publication_version:1});
     db.tables.grade_published_scores.push({id:"score-"+index,institution_id:db.legacyId,class_id:cAr,
       student_id:"student-0",evaluation_id:evaluation.id,subject_id:subject,eval_date:"2026-10-01",
