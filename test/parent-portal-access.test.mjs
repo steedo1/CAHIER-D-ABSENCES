@@ -54,7 +54,14 @@ test("les absences affichent uniquement les vraies séances et leurs matières",
 test("les messages parents ne lisent que leur destinataire et les diffusions sans parent", async () => {
   const api = await read("src/app/api/parent/notifications/route.ts");
   assert.match(api, /and\(parent_id\.is\.null/);
-  assert.match(api, /normalizeParentNotifications\(filtered\)/);
+  assert.match(api, /normalizeParentNotifications\(filtered, Date\.now\(\), \[user\.id\]\)/);
+  assert.match(api, /normalizeParentNotifications\(filtered, Date\.now\(\), \[uid\]\)/);
+  assert.match(api, /normalizeParentNotifications\(filtered, Date\.now\(\), scope\?\.parentIds \|\| \[\]\)/);
+  // Only attendance history can be looked up through a linked child.
+  assert.match(api, /and\(\$\{child\},payload->>kind\.eq\.attendance\)/);
+  const patch = api.slice(api.indexOf("export async function PATCH"));
+  assert.doesNotMatch(patch, /buildInboxOr/);
+  assert.match(patch, /\.or\(buildOwnerOr\(/);
   assert.match(api, /mark_id,session_id/);
   assert.doesNotMatch(api, /parent_id\.eq\.\$\{uid\},student_id\.eq\.\$\{sid\}/);
   assert.match(api, /filterParentConnectNotifications/);
@@ -76,11 +83,11 @@ test("les alertes identiques de plusieurs parents ne gonflent pas la boîte de m
       title: "Retard 2 min", body: "Anglais • 5e2", severity: "medium" },
   };
   const rows = [
-    ...["a","b","c","d","e","f"].map((s) => ({ ...attendance, id: "notif-" + s })),
+    ...["a","b","c","d","e","f"].map((s) => ({ ...attendance, id: "notif-" + s, parent_id: "older-parent-" + s })),
     { ...attendance, id: "old", mark_id: "mark-2", created_at: "2026-02-13T10:25:00Z", payload: { ...attendance.payload, session: { started_at: "2026-02-13T10:15:00Z" } } },
     { id: "message", student_id: "child", created_at: "2026-11-04T07:00:00Z", title: null, body: null, payload: { kind: "communication", title: "Réunion", body: "Vendredi" } },
   ];
-  const got = normalizeParentNotifications(rows, now);
+  const got = normalizeParentNotifications(rows, now, ["new-parent"]);
   assert.equal(got.length, 2);
   const attendanceItem = got.find((item) => item.title === "Retard 2 min");
   const communicationItem = got.find((item) => item.title === "Réunion");
@@ -92,6 +99,9 @@ test("les alertes identiques de plusieurs parents ne gonflent pas la boîte de m
   assert.equal(attendanceItem.created_at, "2026-11-03T10:15:00.000Z");
   assert.ok(attendanceItem.read_at);
   assert.equal(communicationItem.body, "Vendredi");
+  const own = normalizeParentNotifications(rows, now, ["older-parent-d"]).find(item => item.title === "Retard 2 min");
+  assert.equal(own.id, "notif-d");
+  assert.equal(own.read_at, null);
 });
 
 test("un nouveau parent voit les cinq événements récents sans fausses notifications non lues", async () => {
