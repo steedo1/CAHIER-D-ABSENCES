@@ -25,6 +25,8 @@ type Student = {
   teaching_tracks?: Array<"french" | "arabic">;
   program_class_ids?: Partial<Record<"french" | "arabic", string>>;
   program_class_labels?: Partial<Record<"french" | "arabic", string | null>>;
+  program_class_levels?: Partial<Record<TeachingTrack, string | null>>;
+  program_class_cycles?: Partial<Record<TeachingTrack, SchoolCycle | null>>;
   gender: string | null;
   birthdate: string | null;
   nationality?: string | null;
@@ -359,12 +361,13 @@ export default function GeneralStatisticsPage() {
       .flatMap((item) => schoolConfiguration?.teaching_tracks_by_cycle[item] || []),
   )), [schoolConfiguration, cycle]);
   const scopedStudents = useMemo(() => students.filter((student) =>
-    (!specialSchool || cycle === "all" || student.school_cycle === cycle) &&
-    (!specialSchool || track === "all" || student.teaching_tracks?.includes(track) === true),
+    !specialSchool || track === "all" || student.teaching_tracks?.includes(track) === true,
   ).map(student => specialSchool && track !== "all" ? {
     ...student, class_id: student.program_class_ids?.[track] || student.class_id,
     class_label: student.program_class_labels?.[track] || student.class_label,
-  } : student), [students, specialSchool, cycle, track]);
+    level: student.program_class_levels?.[track] || student.level,
+    school_cycle: student.program_class_cycles?.[track] || student.school_cycle,
+  } : student).filter(student => !specialSchool || cycle === "all" || student.school_cycle === cycle), [students, specialSchool, cycle, track]);
   const unclassified = specialSchool ? students.filter((student) => !student.teaching_tracks?.length).length : 0;
   const levels = useMemo(() => sortedUnique(scopedStudents.map((student) => student.level)), [scopedStudents]);
   const nationalities = useMemo(() => sortedUnique(students.map((student) => nationalityLabel(student.nationality))), [students]);
