@@ -15,6 +15,7 @@ import type { EducationType } from "@/lib/education-organization";
 import { canonicalEducatorLevel } from "@/lib/educator-level";
 import StaffManager from "@/components/admin/StaffManager";
 import PrimaryClassTeachersManager from "@/components/admin/PrimaryClassTeachersManager";
+import TeacherDirectoryPrint from "@/components/admin/TeacherDirectoryPrint";
 import { permanentWeeklyQuota, type PermanentCycle } from "@/lib/finance/payroll-permanents";
 import {
   ALL_EDUCATION_TYPES,
@@ -1386,6 +1387,7 @@ export default function UsersPage() {
         <div className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-700">
           Enseignants et services par enseignement
         </div>
+        <TeacherDirectoryPrint />
         <Help>
           Cette vue s’appuie sur les <b>affectations actives aux classes</b>.
           Elle permet de vérifier qu’un enseignant, une matière et des classes
