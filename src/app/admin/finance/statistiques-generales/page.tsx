@@ -5,6 +5,7 @@ import { resolveTeachingDocumentSignatories } from "@/lib/franco-arabic-document
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BarChart3, Printer, RotateCcw } from "lucide-react";
+import { htmlText, printSchoolAdministrationReport, reportTable } from "@/lib/school-administration-print";
 import {
   formatStatisticsAverage, loadStatisticsAcademicData, statisticsAverageBounds,
   statisticsAverageMatches, statisticsStudentAverage,
@@ -480,6 +481,60 @@ export default function GeneralStatisticsPage() {
     return { girls, boys };
   }, [filtered]);
 
+  function printAgeSummary() {
+    // The selected teaching track already resolves the corresponding pedagogical class.
+    // The whole-school view retains one administrative enrollment per student.
+    const bands = ["0–5", "6–7", "8–9", "10–11", "12–13", "14–15", "16+", "NR"];
+    const groups = new Map<string, { label: string; counts: number[][] }>();
+    const seen = new Set<string>();
+    for (const student of filtered) {
+      if (seen.has(student.id)) continue;
+      seen.add(student.id);
+      const key = student.class_id || "unassigned";
+      const label = student.class_label || "Classe non renseignée";
+      const group = groups.get(key) || { label, counts: Array.from({length:3}, () => Array(8).fill(0) as number[]) };
+      const age = ageOf(student.birthdate);
+      const band = age === null ? 7 : age < 6 ? 0 : age >= 16 ? 6 : Math.floor((age - 6) / 2) + 1;
+      const gender = sex(student.gender);
+      group.counts[gender === "F" ? 0 : gender === "M" ? 1 : 2][band]++;
+      groups.set(key, group);
+    }
+    const order = ["CP1","CP2","CE1","CE2","CM1","CM2"];
+    const rank = (label: string) => {
+      const n = order.indexOf(label.toUpperCase().split(/\s|—|-/)[0]);
+      return n < 0 ? 99 : n;
+    };
+    const entries = [...groups.values()].sort((a,b) => rank(a.label)-rank(b.label) || a.label.localeCompare(b.label,"fr",{numeric:true}));
+    const sum = (counts:number[]) => counts.reduce((a,b)=>a+b,0);
+    const rows: (string|number)[][] = [];
+    const totals: number[] = [];
+    const grand = Array.from({length:3}, () => Array(8).fill(0) as number[]);
+    function append(label:string, counts:number[][]) {
+      const sexes = ["Filles","Garçons","Non renseigné"];
+      for(let s=0;s<3;s++) {
+        if(s===2 && sum(counts[s])===0) continue;
+        rows.push([label,sexes[s],...counts[s],sum(counts[s])]);
+      }
+      const total = bands.map((_,i)=>counts.reduce((n,r)=>n+r[i],0));
+      totals.push(rows.length);
+      rows.push([label,"TOTAL",...total,sum(total)]);
+    }
+    for(const group of entries) {
+      append(group.label,group.counts);
+      group.counts.forEach((r,s)=>r.forEach((n,i)=>{grand[s][i]+=n;}));
+    }
+    append("ENSEMBLE",grand);
+    const missing = grand.reduce((n,r)=>n+r[7],0);
+    printSchoolAdministrationReport({
+      institution, title:"État des effectifs par classe et tranche d’âge", year:academicYear,
+      scope: criteria || "Tous les élèves du périmètre sélectionné",
+      landscape:true,
+      body:'<div class="summary">Effectif : '+htmlText(seen.size)+' élèves · '+htmlText(entries.length)+' classes · Dates de naissance non renseignées : '+htmlText(missing)+'</div>'+
+        reportTable(["Classe","Sexe",...bands.map(b=>b==="NR"?"Âge NR":b+" ans"),"Total"],rows,totals),
+      note:"Âge révolu au jour de l’édition. NR : date de naissance non renseignée ou invalide. Les classes sans élève dans le périmètre filtré ne figurent pas. Les effectifs correspondent aux filtres actifs ; la vue Toute l’école décompte chaque élève une seule fois.",
+    });
+  }
+
   const nationalityBreakdown = useMemo(() => {
     const counts = new Map<string, number>();
     for (const student of filtered) {
@@ -766,7 +821,7 @@ export default function GeneralStatisticsPage() {
                 </div>
               </div>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={reset}
@@ -774,6 +829,10 @@ export default function GeneralStatisticsPage() {
               >
                 <RotateCcw className="h-4 w-4" />
                 Réinitialiser
+              </button>
+              <button type="button" onClick={printAgeSummary} disabled={filtered.length === 0 || !canPrint}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-40">
+                <Printer className="h-4 w-4" /> Effectifs par âge et classe
               </button>
               <button
                 type="button"
