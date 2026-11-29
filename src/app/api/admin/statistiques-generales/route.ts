@@ -291,6 +291,13 @@ export async function GET() {
         program_class_ids: programmeClasses.get(id) || {},
         program_class_labels: Object.fromEntries(Object.entries(programmeClasses.get(id) || {})
           .map(([track, classId]) => [track, verifiedSchoolClasses.get(classId!)?.label || null])),
+        program_class_levels: Object.fromEntries(Object.entries(programmeClasses.get(id) || {})
+          .map(([track, classId]) => [track, verifiedSchoolClasses.get(classId!)?.level || null])),
+        program_class_cycles: Object.fromEntries(Object.entries(programmeClasses.get(id) || {})
+          .map(([track, classId]) => {
+            const programClass = verifiedSchoolClasses.get(classId!);
+            return [track, programClass ? resolveSchoolCycleForClass(programClass, school) : null];
+          })),
       } : {}),
       gender: clean(student?.gender) || null,
       birthdate: clean(student?.birthdate) || null,

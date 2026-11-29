@@ -30,6 +30,14 @@ export function setupComponents(cycle = "secondary", level = "6e") {
   db.tables.classes = [ { ...cls, id: cFr, label: "Classe française" }, { ...cls, id: cAr, label: "Classe arabe" },
     { ...cls, id: cOther, level: "5e", label: "Autre niveau" } ];
   db.tables.class_enrollments = [cFr, cAr].map(id => ({ ...db.tables.class_enrollments[0], id: "enrollment-" + id, class_id: id }));
+  // The admin creates evaluations on behalf of a real, actively assigned teacher.
+  const teacherId = "77777777-7777-4777-8777-777777777777";
+  db.tables.profiles.push({ id: teacherId, institution_id: db.legacyId, display_name: "Enseignant fictif" });
+  db.tables.user_roles.push({ id: "fixture-teacher-role", profile_id: teacherId, institution_id: db.legacyId, role: "teacher" });
+  db.tables.class_teachers = [cFr, cAr, cOther].map(class_id => ({
+    id: "fixture-assignment-" + class_id, institution_id: db.legacyId, class_id,
+    subject_id: subject, teacher_id: teacherId, start_date: "2026-09-01", end_date: null,
+  }));
   db.tables.grade_subject_components = [];
   db.tables.institution_subject_coeffs = [{ institution_id: db.legacyId, subject_id: subject, level, coeff: 3 }];
   db.tables.grade_evaluations = []; db.tables.grade_published_scores = []; db.tables.student_grades = [];
