@@ -11,7 +11,7 @@ export type ReportInstitution = {
 export function htmlText(value: unknown): string {
   return String(value ?? "").replace(/[&<>"']/g, ch => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[ch] || ch));
+  } as Record<string, string>)[ch] || ch);
 }
 
 export function reportTable(headers: string[], rows: (string | number)[][], totalRows: number[] = []): string {
