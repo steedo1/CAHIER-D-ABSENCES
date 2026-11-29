@@ -484,9 +484,10 @@ export default function GeneralStatisticsPage() {
     return { girls, boys };
   }, [filtered]);
 
+  const ageReportNeedsTrack = specialSchool && availableTracks.length > 1 && track === "all";
   function printAgeSummary() {
-    // The selected teaching track already resolves the corresponding pedagogical class.
-    // The whole-school view retains one administrative enrollment per student.
+    // A cross-track administrative roster is not a teaching-specific class report.
+    if (ageReportNeedsTrack) return;
     const bands = ["0–5", "6–7", "8–9", "10–11", "12–13", "14–15", "16+", "NR"];
     const groups = new Map<string, { label: string; counts: number[][] }>();
     const seen = new Set<string>();
@@ -531,7 +532,7 @@ export default function GeneralStatisticsPage() {
     printSchoolAdministrationReport({
       institution, title:"État des effectifs par classe et tranche d’âge", year:academicYear,
       scope: criteria || "Tous les élèves du périmètre sélectionné",
-      landscape:true,
+      landscape:true, compact:true,
       body:'<div class="summary">Effectif : '+htmlText(seen.size)+' élèves · '+htmlText(entries.length)+' classes · Dates de naissance non renseignées : '+htmlText(missing)+'</div>'+
         reportTable(["Classe","Sexe",...bands.map(b=>b==="NR"?"Âge NR":b+" ans"),"Total"],rows,totals),
       note:"Âge révolu au jour de l’édition. NR : date de naissance non renseignée ou invalide. Les classes sans élève dans le périmètre filtré ne figurent pas. Les effectifs correspondent aux filtres actifs ; la vue Toute l’école décompte chaque élève une seule fois.",
@@ -833,7 +834,7 @@ export default function GeneralStatisticsPage() {
                 <RotateCcw className="h-4 w-4" />
                 Réinitialiser
               </button>
-              <button type="button" onClick={printAgeSummary} disabled={filtered.length === 0 || !canPrint}
+              <button type="button" onClick={printAgeSummary} disabled={filtered.length === 0 || !canPrint || ageReportNeedsTrack}
                 className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-40">
                 <Printer className="h-4 w-4" /> Effectifs par âge et classe
               </button>
@@ -852,7 +853,13 @@ export default function GeneralStatisticsPage() {
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             {specialSchool && <div className="mb-4 grid gap-3 sm:grid-cols-2">
               <Select label="Cycle" value={cycle} onChange={(value) => {
-                setCycle(value as SchoolCycle | "all"); setTrack("all"); setLevel("all"); setClassId("all");
+                const nextCycle = value as SchoolCycle | "all";
+                const nextTracks = Array.from(new Set((schoolConfiguration?.enabled_cycles || [])
+                  .filter(item => nextCycle === "all" || nextCycle === item)
+                  .flatMap(item => schoolConfiguration?.teaching_tracks_by_cycle[item] || [])));
+                setCycle(nextCycle);
+                setTrack(nextTracks.length === 1 ? nextTracks[0] : track !== "all" && nextTracks.includes(track) ? track : "all");
+                setLevel("all"); setClassId("all");
                 setAcademicPeriod(""); setAcademicSubject("all"); setAcademicSubjects([]);
               }}>
                 <option value="all">Tous les cycles</option>
@@ -867,6 +874,7 @@ export default function GeneralStatisticsPage() {
                 {availableTracks.map((item) => <option key={item} value={item}>{TRACK_LABELS[item]}</option>)}
               </Select>
             </div>}
+            {ageReportNeedsTrack && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900" role="status">Pour imprimer les effectifs par âge et classe, sélectionnez obligatoirement l’enseignement français ou arabe.</p>}
             {specialSchool && track === "all" && <p className="mb-3 text-sm text-sky-800" role="status">
               Les effectifs regroupent chaque élève une seule fois. Sélectionnez l’enseignement français ou arabe
               pour obtenir ses moyennes propres : aucune moyenne commune n’est calculée.
