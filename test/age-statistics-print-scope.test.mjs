@@ -10,9 +10,10 @@ test("franco-Arabic age report cannot print an undifferentiated administrative r
   assert.match(page,/program_class_ids\?\.\[track\]/);
   assert.match(page,/program_class_levels\?\.\[track\]/);
 });
-test("age report uses compact landscape A4 and real iframe width",()=>{
+test("age report uses compact landscape A4 and a full document print window",()=>{
   assert.match(page,/landscape:true, compact:true/);
-  assert.match(print,/297mm/);
-  assert.match(print,/210mm/);
+  assert.match(print,/window\.open\("", "_blank"\)/);
+  assert.doesNotMatch(print,/createElement\("iframe"\)/);
+  assert.match(print,/target\.document\.write\(buildSchoolAdministrationReport/);
   assert.match(print,/\.compact th,\.compact td\{padding:2\.5px 3px/);
 });
