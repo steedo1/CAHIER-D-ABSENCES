@@ -6,7 +6,9 @@ import { requiresDirectGradePublication } from "@/lib/grades/franco-arabic-publi
 import {
   publishEvaluationOfficially,
   requestChangesForEvaluation,
+  getGradePublicationSettings,
 } from "@/lib/grades/publication";
+import { queueGradeNotificationsForEvaluation } from "@/lib/push/grades";
 import {
   ALL_EDUCATION_TYPES,
   classMatchesEducationScope,
@@ -1381,6 +1383,7 @@ export async function GET(req: NextRequest) {
         ok: true,
         item: items[0] ?? null,
         detail,
+        can_correct_published: ctx.roles.has("admin") || ctx.roles.has("super_admin"),
       });
     }
 
@@ -1540,6 +1543,8 @@ export async function POST(req: NextRequest) {
       action?: string;
       comment?: string | null;
       queue_push?: boolean;
+      expected_version?: number;
+      corrections?: { student_id: string; old_score: number; score: number }[];
       education_type?: string | null;
       formation_code?: string | null;
       formation_level_code?: string | null;
@@ -1597,7 +1602,43 @@ export async function POST(req: NextRequest) {
 
     let result;
 
-    if (["approve", "publish", "validate", "approved"].includes(action)) {
+    if (action === "correct_published") {
+      if (!ctx.roles.has("admin") && !ctx.roles.has("super_admin")) return bad("CORRECTION_FORBIDDEN", 403);
+      if (status !== "published" || loaded.evaluation.is_published !== true) {
+        return bad("CORRECTION_CONFLICT", 409, { message: "Cette évaluation a changé. Actualisez-la." });
+      }
+      const corrections = body.corrections;
+      if (!Number.isInteger(body.expected_version) || !Array.isArray(corrections) || !corrections.length || corrections.length > 300 ||
+          corrections.some(x => !x || typeof x.student_id !== "string" ||
+            !Number.isFinite(x.old_score) || !Number.isFinite(x.score) ||
+            x.score < 0 || x.score > loaded.evaluation.scale || x.score === x.old_score)) {
+        return bad("CORRECTION_INVALID", 422, { message: "Vérifiez les notes et le barème." });
+      }
+      const { data: version, error } = await srv.rpc("admin_correct_published_grades", {
+        p_institution_id: institutionId, p_evaluation_id: evaluationId, p_actor_id: profileId,
+        p_expected_version: body.expected_version, p_items: corrections, p_comment: comment.slice(0, 1000),
+      });
+      if (error) {
+        const code = String(error.message || "");
+        if (code.includes("CORRECTION_FORBIDDEN")) return bad("CORRECTION_FORBIDDEN", 403);
+        if (code.includes("CORRECTION_INVALID")) return bad("CORRECTION_INVALID", 422, { message: "Vérifiez les notes et le barème." });
+        if (code.includes("CORRECTION_CONFLICT") || code.includes("CORRECTION_SNAPSHOT_UNAVAILABLE")) {
+          return bad("CORRECTION_CONFLICT", 409, { message: "Les notes ont changé ou une correction est déjà en attente. Actualisez avant de réessayer." });
+        }
+        console.error("[admin/grades/publication-requests] atomic correction failed", error);
+        return bad("CORRECTION_FAILED", 500, { message: "La correction n’a pas pu être confirmée. Actualisez avant de réessayer." });
+      }
+      // The committed correction is official even if the optional push queue fails.
+      try {
+        const settings = await getGradePublicationSettings(institutionId);
+        if (body.queue_push !== false && settings.auto_push_on_publish) {
+          await queueGradeNotificationsForEvaluation(evaluationId, { studentIds: corrections.map(x => x.student_id) });
+        }
+      } catch (pushErr) {
+        console.error("[admin/grades/publication-requests] correction push queue failed", pushErr);
+      }
+      return NextResponse.json({ ok: true, action, publication_version: version });
+    } else if (["approve", "publish", "validate", "approved"].includes(action)) {
       if (
         status !== "submitted" &&
         status !== "changes_requested" &&

@@ -8,6 +8,9 @@ on:
     paths:
       - 'src/app/grades/**'
       - 'src/app/api/grades/**'
+      - 'src/app/api/admin/grades/publication-requests/**'
+      - 'src/app/admin/notes/publication-requests/**'
+      - 'supabase/migrations/*admin_correct_published_grades.sql'
       - 'src/app/api/teacher/grades/**'
       - 'src/lib/grades/**'
       - 'src/components/admin/SpecializedCorrespondentReports.tsx'
