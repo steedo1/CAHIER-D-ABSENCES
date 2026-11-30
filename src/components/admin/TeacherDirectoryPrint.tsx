@@ -4,7 +4,7 @@ import { Printer } from "lucide-react";
 import { useSchoolNavigation } from "@/components/admin/SchoolNavigationProvider";
 import { parseSchoolCyclesSettings, resolveSchoolCycleForClass, inferSchoolCycleFromLevel, type SchoolCycle, type TeachingTrack } from "@/lib/school-cycles";
 import { readStudentProgramSettings } from "@/lib/school-student-programs";
-import { printSchoolAdministrationReport, htmlText, reportTable, type ReportInstitution } from "@/lib/school-administration-print";
+import { printSchoolAdministrationReport, openAdministrationPrintWindow, htmlText, reportTable, type ReportInstitution } from "@/lib/school-administration-print";
 
 type ClassRow = {id:string; name?:string|null; label?:string|null; code?:string|null; level?:string|null; academic_year?:string|null};
 type Service = {teacher:{id:string;display_name:string|null}; subject:{label:string}; classes:ClassRow[]};
@@ -30,7 +30,9 @@ export default function TeacherDirectoryPrint(){
   const [error,setError]=useState("");
   async function print(){
     setBusy(true);setError("");
+    let target: Window | undefined;
     try{
+      target = openAdministrationPrintWindow();
       const [institution,services]=await Promise.all([
         read<ReportInstitution>("/api/admin/institution/settings"),
         read<{items:Service[];academic_year:string|null}>("/api/admin/affectations/current?education_type=all"),
@@ -91,11 +93,11 @@ export default function TeacherDirectoryPrint(){
       if(!unique.size)throw new Error("Aucun enseignant affecté dans le périmètre sélectionné.");
       printSchoolAdministrationReport({
         institution,title:"Liste nominative des enseignants",year,
-        scope:cycleLabels[actualCycle]+" · "+trackLabels[actualTrack],landscape:true,
+        scope:cycleLabels[actualCycle]+" · "+trackLabels[actualTrack],landscape:false,compact:true,
         body:'<div class="summary">'+unique.size+' enseignant(s) distinct(s) dans le périmètre</div>'+body,
         note:"Liste des affectations actives et des titulaires de classe enregistrés. Un enseignant intervenant dans les deux enseignements figure dans chaque section, mais une seule fois dans le total général. Les comptes sans affectation ni classe de rattachement ne sont pas inclus.",
-      });
-    }catch(e){setError(e instanceof Error?e.message:"Impression impossible.");}
+      }, target);
+    }catch(e){target?.close();setError(e instanceof Error?e.message:"Impression impossible.");}
     finally{setBusy(false);}
   }
   return <div className="my-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
