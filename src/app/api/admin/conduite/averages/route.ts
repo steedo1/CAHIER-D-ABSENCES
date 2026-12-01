@@ -746,6 +746,7 @@ async function loadSubjectAveragesForConductPolicy(
       const ev = evalById.get(evaluationId);
       if (!ev || !studentId) continue;
 
+      if (grade.score === null || grade.score === undefined) continue;
       const score = Number(grade.score);
       if (!Number.isFinite(score)) continue;
 
@@ -1547,6 +1548,7 @@ export async function GET(req: NextRequest) {
       }
 
       const classicCalculatedTotal = Number(automaticTotal.toFixed(2));
+      const disciplineCalculatedRaw = isCSCA ? deductManualSanctions(classicCalculatedTotal, manualSanctions) : classicCalculatedTotal;
 
       // ✅ 1) On calcule d'abord la conduite officielle automatique.
       // En mode standard : c'est la conduite classique.
@@ -1554,7 +1556,7 @@ export async function GET(req: NextRequest) {
       // avec les matières manquantes ignorées si la stratégie est ignore_missing.
       const automaticConduct = applyInstitutionConductPolicyToStudent({
         student_id,
-        classic_total: classicCalculatedTotal,
+        classic_total: disciplineCalculatedRaw,
         total_max: totalMax,
         conduct_policy: conductPolicy,
         subject_policies: conductSubjectPolicies,
@@ -1569,18 +1571,32 @@ export async function GET(req: NextRequest) {
       );
 
       // Deduct after the institution's calculation, preserving CSCA Religion/Latin composition.
-      const calculatedTotal = deductManualSanctions(calculatedTotalBeforeSanctions, manualSanctions);
+      const calculatedTotal = isCSCA ? calculatedTotalBeforeSanctions : deductManualSanctions(calculatedTotalBeforeSanctions, manualSanctions);
 
-      // ✅ 2) Ensuite seulement, la correction admin remplace la moyenne finale officielle.
-      // Elle ne doit PAS être re-moyennée avec Religion/Latin.
+      // CSCA : toute saisie manuelle historique représente la discipline.
+      // Les autres établissements conservent leur correction directe habituelle.
       const override = overridesByStudent.get(student_id);
       const rawOverrideTotal = Number(override?.override_total);
-      const isOverridden =
-        !!override && (!manualAbsences || !!directConductSource(override.reason)) && Number.isFinite(rawOverrideTotal);
-
-      const finalTotal = isOverridden
-        ? Number(clamp(rawOverrideTotal, 0, officialTotalMax).toFixed(2))
-        : calculatedTotal;
+      const isOverridden = !!override && (isCSCA || !manualAbsences || !!directConductSource(override.reason)) && Number.isFinite(rawOverrideTotal);
+      const disciplineCalculated20 = automaticConduct.classic_avg20;
+      const disciplineFinal20 = isCSCA && isOverridden
+        ? Number(clamp(rawOverrideTotal, 0, 20).toFixed(2))
+        : disciplineCalculated20;
+      const officialConduct = isCSCA && isOverridden
+        ? applyInstitutionConductPolicyToStudent({
+            student_id,
+            classic_total: normalizeScoreFrom20(disciplineFinal20, totalMax),
+            total_max: totalMax,
+            conduct_policy: conductPolicy,
+            subject_policies: conductSubjectPolicies,
+            subject_averages: conductSubjectAverageBySubject,
+          })
+        : automaticConduct;
+      const finalTotal = isCSCA
+        ? Number(officialConduct.avg20.toFixed(2))
+        : isOverridden
+          ? Number(clamp(rawOverrideTotal, 0, officialTotalMax).toFixed(2))
+          : calculatedTotal;
       // Values for the printed report are informational; never feed them into
       // assiduité penalties, sanctions or the CSCA composite score.
       const directAttendance = directConductAttendance(override?.reason);
@@ -1614,7 +1630,9 @@ export async function GET(req: NextRequest) {
 
         // ✅ Champs supplémentaires utiles pour la page admin.
         calculated_total: calculatedTotal,
-        override_total: isOverridden ? finalTotal : null,
+        override_total: isOverridden ? Number(clamp(rawOverrideTotal, 0, officialTotalMax).toFixed(2)) : null,
+        discipline_calculated_avg20: isCSCA ? disciplineCalculated20 : null,
+        discipline_final_avg20: isCSCA ? disciplineFinal20 : null,
         is_overridden: isOverridden,
         override_reason: override?.reason ?? null,
         override_updated_at: override?.updated_at ?? null,
@@ -1633,7 +1651,7 @@ export async function GET(req: NextRequest) {
         conduct_policy_applied: automaticConduct.policy_applied,
         conduct_final_avg20: Number(finalAvg20.toFixed(2)),
         automatic_conduct_final_avg20: automaticConduct.avg20,
-        conduct_policy_components: automaticConduct.components,
+        conduct_policy_components: officialConduct.components,
 
         appreciation,
 
@@ -1683,7 +1701,7 @@ export async function GET(req: NextRequest) {
       `Tenue (/${RUBRIC_MAX.tenue})`,
       `Moralité (/${RUBRIC_MAX.moralite})`,
       `Discipline (/${RUBRIC_MAX.discipline})`,
-      `Moyenne (/${officialTotalMax})`,
+      ...(isCSCA ? ["Discipline retenue (/20)", "Religion (/20)", "Latin (/20)", "Conduite définitive (/20)"] : [`Moyenne (/${officialTotalMax})`]),
       "Appréciation",
     ];
 
@@ -1698,7 +1716,12 @@ export async function GET(req: NextRequest) {
           fmt(it.breakdown.tenue),
           fmt(it.breakdown.moralite),
           fmt(it.breakdown.discipline),
-          fmt(it.total),
+          ...(isCSCA ? [
+            fmt(it.discipline_final_avg20 ?? it.total),
+            (() => { const v = it.conduct_policy_components.find(p => p.kind === "subject" && normalizePolicyToken(p.label).includes("religion"))?.avg20; return v == null ? "" : fmt(v); })(),
+            (() => { const v = it.conduct_policy_components.find(p => p.kind === "subject" && normalizePolicyToken(p.label).includes("latin"))?.avg20; return v == null ? "" : fmt(v); })(),
+            fmt(it.total),
+          ] : [fmt(it.total)]),
           q(it.appreciation),
         ].join(sep),
       );

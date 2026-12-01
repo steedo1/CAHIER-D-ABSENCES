@@ -1537,7 +1537,7 @@ function LegacyConseilClassePage() {
     );
     const seen = new Set<string>();
     const subjects: BulletinSubject[] = [];
-    const conductLabel = String(conductSummary?.conduct_label || "Conduite").trim() || "Conduite";
+    const conductLabel = conductSummary?.is_csca === true ? "Conduite" : (String(conductSummary?.conduct_label || "Conduite").trim() || "Conduite");
 
     councilRows.forEach((row) => {
       (row.per_subject ?? []).forEach((ps) => {
@@ -1586,7 +1586,7 @@ function LegacyConseilClassePage() {
 
     return effectiveSubjects
       .map((subject) => {
-        const conductLabel = String(conductSummary?.conduct_label || "Conduite").trim() || "Conduite";
+        const conductLabel = conductSummary?.is_csca === true ? "Conduite" : (String(conductSummary?.conduct_label || "Conduite").trim() || "Conduite");
         const isCSCAConductSubject =
           subject.subject_id === "__CONDUCT__" ||
           (conductSummary?.is_csca === true &&

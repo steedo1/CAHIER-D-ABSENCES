@@ -94,10 +94,12 @@ type BulletinItem = {
   per_subject?: BulletinPerSubject[];
   per_subject_components?: BulletinPerSubjectComponent[];
   conduct_avg?: number | null;
+  discipline_avg?: number | null;
 };
 
 type BulletinResponse = {
   ok?: boolean;
+  is_csca?: boolean;
   class?: { id: string; label?: string | null; academic_year?: string | null; level?: string | null };
   period?: { from?: string | null; to?: string | null; label?: string | null; short_label?: string | null; code?: string | null };
   subjects?: BulletinSubject[];
@@ -117,6 +119,7 @@ type MatrixRow = {
 };
 
 const CONDUCT_COLUMN_KEY = "__matrice_conduite__";
+const DISCIPLINE_COLUMN_KEY = "__matrice_discipline__";
 const componentColumnKey = (id: string) => `__matrice_component__:${id}`;
 const isConductSubject = (label: string | null | undefined) =>
   /\b(conduite|conduct)\b/i.test(String(label || ""));
@@ -472,8 +475,11 @@ function LegacyMatricesTrimestriellesPage() {
       const isSecondary = /6[eè]|5[eè]|4[eè]|3[eè]|6eme|5eme|4eme|3eme|seconde|2nde|premi[eè]re|1[eè]re|terminale|tle/i.test(classLevel);
       const showSeparateConduct = !existingConductSubject &&
         (isSecondary || (json.items || []).some((item) => item.conduct_avg !== null && item.conduct_avg !== undefined));
+      if (json.is_csca) {
+        matrixColumns.push({ subject_id: DISCIPLINE_COLUMN_KEY, subject_name: "Discipline", coeff_bulletin: 0, include_in_average: false });
+      }
       if (showSeparateConduct) {
-        matrixColumns.push({ subject_id: CONDUCT_COLUMN_KEY, subject_name: "Conduite", coeff_bulletin: 1 });
+        matrixColumns.push({ subject_id: CONDUCT_COLUMN_KEY, subject_name: json.is_csca ? "Conduite définitive" : "Conduite", coeff_bulletin: 1 });
       }
 
       const nextRows = (json.items || [])
@@ -492,6 +498,7 @@ function LegacyMatricesTrimestriellesPage() {
             if (!(key in averages)) continue;
             averages[key] = cell.avg20 == null ? null : cleanNumber(cell.avg20);
           }
+          if (json.is_csca) averages[DISCIPLINE_COLUMN_KEY] = item.discipline_avg == null ? null : cleanNumber(item.discipline_avg);
           if (item.conduct_avg !== null && item.conduct_avg !== undefined) {
             const conductColumn = existingConductSubject?.subject_id || (showSeparateConduct ? CONDUCT_COLUMN_KEY : null);
             if (conductColumn) averages[conductColumn] = cleanNumber(item.conduct_avg);

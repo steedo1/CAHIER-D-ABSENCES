@@ -9,6 +9,7 @@ import { buildProtectedStudentPhotoUrl } from "@/lib/studentPhotoAccess";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import crypto from "crypto";
 import QRCode from "qrcode";
+import { GET as getConductAverages } from "@/app/api/admin/conduite/averages/route";
 
 // ✅ QR court stocké en DB (table bulletin_qr_codes)
 import { findExistingBulletinShortCodes, getOrCreateBulletinShortCode } from "@/lib/bulletin-qr-store";
@@ -2200,6 +2201,7 @@ async function loadBulletin(
   /* ───────── Conduite (coef 1) — helpers ───────── */
   const clamp20 = (n: number) => Math.max(0, Math.min(20, n));
 
+  const currentDisciplineByStudent = new Map<string, number>();
   async function fetchConductAverageMap(
     from: string,
     to: string,
@@ -2216,8 +2218,9 @@ async function loadBulletin(
       if (conductPeriodCode) qs.set("period_code", conductPeriodCode);
       const cookie = req.headers.get("cookie") ?? "";
 
-      const r = await fetch(
-        `${req.nextUrl.origin}/api/admin/conduite/averages?${qs.toString()}`,
+      const conductUrl = `${req.nextUrl.origin}/api/admin/conduite/averages?${qs.toString()}`;
+      const r = isCSCA ? await getConductAverages(new NextRequest(conductUrl, { headers: req.headers })) : await fetch(
+        conductUrl,
         {
           method: "GET",
           headers: cookie ? { cookie } : {},
@@ -2251,6 +2254,7 @@ async function loadBulletin(
         if (!Number.isFinite(total)) continue;
 
         out.set(sid, clamp20(total));
+        if (isCSCA && from === dateFrom && to === dateTo && typeof it.discipline_final_avg20 === "number" && Number.isFinite(it.discipline_final_avg20)) currentDisciplineByStudent.set(sid, clamp20(it.discipline_final_avg20));
       }
     } catch {
       // ne casse jamais le bulletin si la conduite échoue
@@ -3346,6 +3350,7 @@ async function loadBulletin(
 
   // ✅ Conduite (coef 1) : on la récupère une seule fois pour la période demandée
   let conductAvgByStudent = await pendingConductMap;
+  if (isCSCA && dateFrom && dateTo && studentIds.length && !currentDisciplineByStudent.size) return NextResponse.json({ error: "Conduite CSCA indisponible : veuillez réessayer." }, { status: 503 });
 
   // Les moyennes de conduite saisies directement sont la source officielle.
   // L'appel HTTP interne peut échouer (session/cookie sur Render) : récupérer
@@ -3355,7 +3360,7 @@ async function loadBulletin(
   const conductPeriodCode = String(periodMeta.code || "").trim();
   // Ne rien ajouter aux bulletins classiques et historiques : la lecture
   // supplémentaire est requise uniquement pour les moyennes saisies directement.
-  if (!options.reuseHistoricalFrenchSecondary && currentBonusMaps.directSubjectByStudent.size > 0 &&
+  if (!isCSCA && !options.reuseHistoricalFrenchSecondary && currentBonusMaps.directSubjectByStudent.size > 0 &&
       dateFrom && dateTo && conductYear && conductPeriodCode && studentIds.length) {
     const { data: storedConduct, error: conductError } = await srvClient
       .from("conduct_average_overrides")
@@ -3592,6 +3597,7 @@ async function loadBulletin(
         const isConduct = isConductSubjectId(String(s.subject_id));
 
         if (isConduct) {
+          if (isCSCA) continue;
           conductAlreadyCounted = true;
           conductSumGen += Number(subAvg) * coeffSub;
           conductSumCoeffGen += coeffSub;
@@ -3705,6 +3711,7 @@ async function loadBulletin(
       per_subject,
       per_group,
       general_avg,
+      discipline_avg: isCSCA ? (currentDisciplineByStudent.get(cs.student_id) ?? null) : null,
       conduct_avg:
         conductAvgByStudent && conductAvgByStudent.get(cs.student_id) != null
           ? cleanNumber(conductAvgByStudent.get(cs.student_id), 4)
@@ -4135,6 +4142,7 @@ async function loadBulletin(
 
           const isConduct = conductSubjectIds.has(String(s.subject_id));
           if (isConduct) {
+            if (isCSCA) continue;
             conductAlreadyCounted = true;
             conductSumGen += Number(subAvg) * coeffSub;
             conductSumCoeffGen += coeffSub;
@@ -4207,6 +4215,7 @@ async function loadBulletin(
         p.coeff === null || p.coeff === undefined ? 1 : Math.max(0, Number(p.coeff) || 0) || 1;
 
       const conductMapForPeriod = await fetchConductAverageMap(from, to, String(p.code || ""));
+      if (isCSCA && studentIds.length && !Array.from(conductMapForPeriod.values()).some(v => v !== null)) return NextResponse.json({ error: "Conduite CSCA indisponible pour une période annuelle." }, { status: 503 });
 
       const map = await computeGeneralAvgMapForRange(
         from,
@@ -4453,6 +4462,7 @@ async function loadBulletin(
       formation_level_code: educationContext.formationLevelCode,
     },
     institution_settings: scopedInstitutionSettings,
+    is_csca: isCSCA,
     class: {
       id: classRow.id,
       label: classRow.label || classRow.code || "Classe",
