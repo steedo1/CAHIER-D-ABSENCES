@@ -44,7 +44,7 @@ function date(raw?: string | null) {
 
 /**
  * Génère un vrai PDF A4 paysage à la demande, sans navigateur headless,
- * sans nouvelle écriture et avec au plus quatre évaluations par tableau.
+ * sans nouvelle écriture et avec au plus six évaluations par tableau.
  */
 export function buildAdminRegisterPdf(input: AdminRegisterPdfInput): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
@@ -80,7 +80,6 @@ export function buildAdminRegisterPdf(input: AdminRegisterPdfInput): Promise<Buf
 
       const margin = 28;
       const tableWidth = doc.page.width - 2 * margin;
-      const headerHeight = 36;
       const bottom = doc.page.height - 48;
       let pageNumber = 0;
       let firstPage = true;
@@ -144,6 +143,13 @@ export function buildAdminRegisterPdf(input: AdminRegisterPdfInput): Promise<Buf
       for (let group = 0; group < groups.length; group++) {
         const evals = groups[group];
         const { widths, names } = grid(evals);
+        // Reserve enough space to display the full rubric above every note column.
+        doc.font("school").fontSize(8);
+        const rubricHeight = Math.max(0, ...evals.map((ev, i) => {
+          const label = ev.component_label?.trim();
+          return label ? Math.ceil(doc.heightOfString(label, { width: widths[i + 3] - 8, align: "center" })) + 6 : 0;
+        }));
+        const headerHeight = 36 + rubricHeight;
         let rowIndex = 0;
         let needsPage = true;
         while (needsPage) {
@@ -164,9 +170,17 @@ export function buildAdminRegisterPdf(input: AdminRegisterPdfInput): Promise<Buf
             } else {
               const ev = evals[c - 3];
               const label = ev.column_label || "Note " + (group * groupSize + c - 2);
-              cell(label + " /" + value(ev.scale ?? null), x, y, w, 15, { size: 8, align: "center" });
-              cell(date(ev.eval_date), x, y + 11, w, 14, { size: 7.5, align: "center" });
-              cell(status(ev), x, y + 22, w, 13, { size: 7, align: "center" });
+              if (rubricHeight) {
+                doc.save().rect(x, y, w, rubricHeight).fillAndStroke("#ede9fe", "#777777").restore();
+                doc.font("school").fontSize(8).fillColor("#312e81")
+                  .text(ev.component_label?.trim() || "Sans rubrique", x + 4, y + 3, {
+                    width: w - 8, height: rubricHeight - 4, align: "center", lineBreak: true,
+                  });
+              }
+              const noteY = y + rubricHeight;
+              cell(label + " /" + value(ev.scale ?? null), x, noteY, w, 15, { size: 8, align: "center" });
+              cell(date(ev.eval_date), x, noteY + 11, w, 14, { size: 7.5, align: "center" });
+              cell(status(ev), x, noteY + 22, w, 13, { size: 7, align: "center" });
             }
             x += w;
           }
