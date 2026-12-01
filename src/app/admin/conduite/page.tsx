@@ -150,6 +150,9 @@ type ConductItem = {
   has_rubric_overrides?: boolean;
   total: number;
   calculated_total?: number | null;
+  discipline_calculated_avg20?: number | null;
+  discipline_final_avg20?: number | null;
+  conduct_policy_components?: Array<{ kind: string; label: string; avg20: number | null }>;
   override_total?: number | null;
   is_overridden?: boolean;
   override_updated_at?: string | null;
@@ -358,6 +361,9 @@ export default function ConduitePage() {
   const [items, setItems] = useState<ConductItem[]>([]);
   const [classLabel, setClassLabel] = useState<string>("");
   const [conductDisplayLabel, setConductDisplayLabel] = useState<string>("Conduite");
+  const [isCSCA, setIsCSCA] = useState(false);
+  const componentAvg = (item: ConductItem, name: string) => item.conduct_policy_components?.find(p => p.kind === "subject" && p.label.toLowerCase().includes(name))?.avg20 ?? null;
+  const componentText = (item: ConductItem, name: string) => { const v = componentAvg(item, name); return v === null ? "—" : fmtNote(v); };
 
   // réglages de conduite (max par rubrique)
   const [conductSettings, setConductSettings] =
@@ -683,6 +689,7 @@ export default function ConduitePage() {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
       setItems(j.items || []);
+      setIsCSCA(j.is_csca === true);
       setClassLabel(j.class_label || "");
       setConductDisplayLabel(String(j.conduct_label || "Conduite").trim() || "Conduite");
       const tm = Number(j.total_max);
@@ -691,6 +698,7 @@ export default function ConduitePage() {
       setItems([]);
       setClassLabel("");
       setConductDisplayLabel("Conduite");
+      setIsCSCA(false);
     } finally {
       setLoading(false);
     }
@@ -924,7 +932,7 @@ export default function ConduitePage() {
     }
 
     setEditingItem(item);
-    setEditValue(fmtNote(item.total));
+    setEditValue(fmtNote(isCSCA ? (item.discipline_final_avg20 ?? item.override_total ?? item.total) : item.total));
     setOverrideError(null);
     setNotice(null);
   }
@@ -963,8 +971,9 @@ export default function ConduitePage() {
     setNotice(null);
 
     try {
-      const calculatedTotal =
-        editingItem.calculated_total !== null &&
+      const calculatedTotal = isCSCA
+        ? (editingItem.discipline_calculated_avg20 ?? editingItem.total)
+        : editingItem.calculated_total !== null &&
         editingItem.calculated_total !== undefined
           ? Number(editingItem.calculated_total)
           : Number(editingItem.total);
@@ -1004,8 +1013,10 @@ export default function ConduitePage() {
         throw new Error(serverMessage);
       }
 
-      closeEditModal();
-      setNotice("Moyenne finale enregistrée.");
+      setEditingItem(null);
+      setEditValue("");
+      setOverrideError(null);
+      setNotice(isCSCA ? "Discipline enregistrée. Conduite recalculée." : "Moyenne finale enregistrée.");
       await validate();
     } catch (e: any) {
       console.error("[Conduite] Erreur enregistrement override", e);
@@ -1146,7 +1157,7 @@ export default function ConduitePage() {
       }
     }
 
-    const title = `Moyenne de ${conductDisplayLabel.toLowerCase()}`;
+    const title = isCSCA ? "Discipline et conduite" : `Moyenne de ${conductDisplayLabel.toLowerCase()}`;
 
     const institutionMetaParts = [
       institution?.institution_postal_address,
@@ -1195,10 +1206,7 @@ export default function ConduitePage() {
         return `<tr>
 <td class="rank">${index + 1}</td>
 <td class="student">${escapeHtml(full)}</td>
-<td class="num">${escapeHtml(ass)}</td>
-<td class="num">${escapeHtml(ten)}</td>
-<td class="num">${escapeHtml(mor)}</td>
-<td class="num">${escapeHtml(dis)}</td>
+${isCSCA ? `<td class="num">${escapeHtml(fmtNote(it.discipline_calculated_avg20 ?? it.total))}</td><td class="num">${escapeHtml(fmtNote(it.discipline_final_avg20 ?? it.total))}</td><td class="num">${escapeHtml(componentText(it, "religion"))}</td><td class="num">${escapeHtml(componentText(it, "latin"))}</td>` : `<td class="num">${escapeHtml(ass)}</td><td class="num">${escapeHtml(ten)}</td><td class="num">${escapeHtml(mor)}</td><td class="num">${escapeHtml(dis)}</td>`}
 <td class="num total"><strong>${escapeHtml(tot)}</strong></td>
 <td class="status">${status}</td>
 </tr>`;
@@ -1690,11 +1698,8 @@ export default function ConduitePage() {
           <tr>
             <th class="rank">N°</th>
             <th class="student">Élève</th>
-            <th>Assiduité<br/>/${escapeHtml(maxes.ass)}</th>
-            <th>Tenue<br/>/${escapeHtml(maxes.ten)}</th>
-            <th>Moralité<br/>/${escapeHtml(maxes.mor)}</th>
-            <th>Discipline<br/>/${escapeHtml(maxes.dis)}</th>
-            <th>Moyenne finale<br/>/${escapeHtml(maxes.total)}</th>
+            ${isCSCA ? "<th>Discipline calculée<br/>/20</th><th>Discipline retenue<br/>/20</th><th>Religion<br/>/20</th><th>Latin<br/>/20</th>" : `<th>Assiduité<br/>/${escapeHtml(maxes.ass)}</th><th>Tenue<br/>/${escapeHtml(maxes.ten)}</th><th>Moralité<br/>/${escapeHtml(maxes.mor)}</th><th>Discipline<br/>/${escapeHtml(maxes.dis)}</th>`}
+            <th>${isCSCA ? "Conduite définitive" : "Moyenne finale"}<br/>/${escapeHtml(maxes.total)}</th>
             <th class="status">Statut</th>
           </tr>
         </thead>
@@ -1754,8 +1759,7 @@ export default function ConduitePage() {
         <h1 className="text-2xl font-semibold">{conductDisplayLabel} — Moyennes par élève</h1>
         <p className="text-slate-600">
           Sélectionne l&apos;année scolaire, la période, le niveau et la classe.
-          Clique sur Assiduité, Tenue, Moralité ou Discipline pour corriger une rubrique.
-          La moyenne finale officielle est ensuite recalculée automatiquement.
+          {isCSCA ? "Modifiez la discipline sur 20 ; la conduite du bulletin est recalculée avec les moyennes publiées de Religion et de Latin disponibles." : "Clique sur Assiduité, Tenue, Moralité ou Discipline pour corriger une rubrique. La moyenne finale officielle est ensuite recalculée automatiquement."}
         </p>
       </div>
 
@@ -1963,8 +1967,9 @@ export default function ConduitePage() {
                     <th className="px-3 py-2 text-left">
                       Discipline (/{maxes.dis})
                     </th>
-                    <th className="px-3 py-2 text-left">Moyenne calculée</th>
-                    <th className="px-3 py-2 text-left">Moyenne finale</th>
+                    <th className="px-3 py-2 text-left">{isCSCA ? "Discipline calculée" : "Moyenne calculée"}</th>
+                    {isCSCA && <><th className="px-3 py-2 text-left">Discipline retenue (/20)</th><th className="px-3 py-2 text-left">Religion (/20)</th><th className="px-3 py-2 text-left">Latin (/20)</th></>}
+                    <th className="px-3 py-2 text-left">{isCSCA ? "Conduite définitive (/20)" : "Moyenne finale"}</th>
                     <th className="px-3 py-2 text-left">Statut</th>
                     <th className="px-3 py-2 text-right">Action</th>
                   </tr>
@@ -1995,8 +2000,9 @@ export default function ConduitePage() {
                           {renderRubricCell(it, "discipline")}
                         </td>
                         <td className="px-3 py-2 text-slate-600">
-                          {fmtNote(calculated)}
+                          {fmtNote(isCSCA ? (it.discipline_calculated_avg20 ?? calculated) : calculated)}
                         </td>
+                        {isCSCA && <><td className="px-3 py-2"><button type="button" className="rounded-lg px-2 py-1 font-semibold text-emerald-800 ring-1 ring-emerald-200" disabled={!canEditOfficialAverage || savingOverride} onClick={() => openEditModal(it)}>{fmtNote(it.discipline_final_avg20 ?? it.total)}</button></td><td className="px-3 py-2">{componentText(it, "religion")}</td><td className="px-3 py-2">{componentText(it, "latin")}</td></>}
                         <td className="px-3 py-2 font-semibold text-slate-900">
                           {fmtNote(it.total)}
                         </td>
@@ -2007,7 +2013,7 @@ export default function ConduitePage() {
                             </span>
                           ) : it.is_overridden ? (
                             <span className="rounded-full bg-orange-100 px-2 py-1 text-[11px] font-semibold text-orange-800">
-                              Moyenne modifiée
+                              {isCSCA ? "Discipline modifiée" : "Moyenne modifiée"}
                             </span>
                           ) : (
                             <span className="rounded-full bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600">
@@ -2023,11 +2029,11 @@ export default function ConduitePage() {
                               disabled={!canEditOfficialAverage || savingOverride}
                               className="bg-white px-3 py-1.5 text-xs !text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50"
                             >
-                              Réinitialiser moyenne
+                              {isCSCA ? "Réinitialiser discipline" : "Réinitialiser moyenne"}
                             </Button>
                           ) : (
                             <span className="text-[11px] text-slate-500">
-                              Clique une rubrique
+                              {isCSCA ? "Clique la discipline retenue" : "Clique une rubrique"}
                             </span>
                           )}
                         </td>
@@ -2119,7 +2125,7 @@ export default function ConduitePage() {
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
             <div className="mb-3">
               <div className="text-lg font-semibold text-slate-900">
-                Modifier la moyenne finale
+                {isCSCA ? "Modifier la note de discipline" : "Modifier la moyenne finale"}
               </div>
               <div className="mt-1 text-sm text-slate-600">
                 {nomPrenom(editingItem.full_name)}
@@ -2128,10 +2134,10 @@ export default function ConduitePage() {
 
             <div className="rounded-xl border bg-slate-50 p-3 text-sm">
               <div className="flex justify-between gap-3">
-                <span className="text-slate-500">Moyenne calculée</span>
+                <span className="text-slate-500">{isCSCA ? "Discipline calculée" : "Moyenne calculée"}</span>
                 <b>
                   {fmtNote(
-                    editingItem.calculated_total !== null &&
+                    isCSCA ? (editingItem.discipline_calculated_avg20 ?? editingItem.total) : editingItem.calculated_total !== null &&
                       editingItem.calculated_total !== undefined
                       ? editingItem.calculated_total
                       : editingItem.total,
@@ -2140,16 +2146,16 @@ export default function ConduitePage() {
                 </b>
               </div>
               <div className="mt-1 flex justify-between gap-3">
-                <span className="text-slate-500">Moyenne finale actuelle</span>
+                <span className="text-slate-500">{isCSCA ? "Discipline retenue" : "Moyenne finale actuelle"}</span>
                 <b>
-                  {fmtNote(editingItem.total)}/{maxes.total}
+                  {fmtNote(isCSCA ? (editingItem.discipline_final_avg20 ?? editingItem.total) : editingItem.total)}/{maxes.total}
                 </b>
               </div>
             </div>
 
             <div className="mt-4">
               <div className="mb-1 text-xs font-medium text-slate-600">
-                Nouvelle moyenne finale
+                {isCSCA ? "Nouvelle note de discipline" : "Nouvelle moyenne finale"}
               </div>
               <Input
                 value={editValue}

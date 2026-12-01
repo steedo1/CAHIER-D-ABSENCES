@@ -604,6 +604,8 @@ export default function AdminNotesStatsPage() {
   );
 
   const selectedSubjectName = selectedSubject?.name || "Matière";
+  const institutionToken = String(institution?.institution_name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const isCSCA = String(institution?.institution_code || "") === "000657" || institutionToken.includes("courssecondairecatholiquedaboisso") || institutionToken === "csca";
 
   const academicYears = useMemo(() => {
     const set = new Set<string>();
@@ -876,7 +878,7 @@ export default function AdminNotesStatsPage() {
 
     loadSubjectOptions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedClassId, selectedAcademicYear]);
+  }, [selectedClassId, selectedAcademicYear, isCSCA]);
 
   async function fetchBulletinForPeriod(classId: string, period: GradePeriod) {
     const params = new URLSearchParams();
@@ -932,6 +934,10 @@ export default function AdminNotesStatsPage() {
       }
     }
 
+    if (isCSCA) {
+      map.set("__CSCA_DISCIPLINE__", { id: "__CSCA_DISCIPLINE__", name: "Discipline (note retenue)", notes_count: 0 });
+      map.set("__CSCA_CONDUCT__", { id: "__CSCA_CONDUCT__", name: "Conduite (moyenne définitive)", notes_count: 0 });
+    }
     return Array.from(map.values()).sort((a, b) =>
       a.name.localeCompare(b.name, undefined, {
         sensitivity: "base",
@@ -1017,8 +1023,22 @@ export default function AdminNotesStatsPage() {
       for (const period of periodsToDisplay) {
         try {
           const bulletin = await fetchBulletinForPeriod(selectedClassId, period);
-          const subjects = Array.isArray(bulletin.subjects) ? bulletin.subjects : [];
-          const items = Array.isArray(bulletin.items) ? bulletin.items : [];
+          const subjects = Array.isArray(bulletin.subjects) ? [...bulletin.subjects] : [];
+          let items = Array.isArray(bulletin.items) ? bulletin.items : [];
+          if (selectedSubjectId === "__CSCA_DISCIPLINE__" || selectedSubjectId === "__CSCA_CONDUCT__") {
+            const qs = new URLSearchParams({ class_id: selectedClassId, from: period.start_date, to: period.end_date, academic_year: period.academic_year || selectedAcademicYear, period_code: period.code || "" });
+            const res = await fetch("/api/admin/conduite/averages?" + qs, { cache: "no-store" });
+            if (!res.ok) throw new Error("Moyennes de conduite indisponibles");
+            const conduct = await res.json();
+            if (conduct.is_csca !== true || !Array.isArray(conduct.items)) throw new Error("Réponse conduite CSCA invalide");
+            const byStudent = new Map<string, number | null>();
+            for (const row of conduct.items) {
+              const value = selectedSubjectId === "__CSCA_DISCIPLINE__" ? row.discipline_final_avg20 : row.conduct_final_avg20;
+              byStudent.set(String(row.student_id), typeof value === "number" && Number.isFinite(value) ? value : null);
+            }
+            subjects.push({ subject_id: selectedSubjectId, subject_name: selectedSubjectName, coeff_bulletin: selectedSubjectId === "__CSCA_CONDUCT__" ? 1 : 0, include_in_average: selectedSubjectId === "__CSCA_CONDUCT__" });
+            items = items.map(item => ({ ...item, per_subject: [...(item.per_subject || []), { subject_id: selectedSubjectId, avg20: byStudent.get(item.student_id) ?? null }] }));
+          }
 
           const subject = findBulletinSubject(
             subjects,

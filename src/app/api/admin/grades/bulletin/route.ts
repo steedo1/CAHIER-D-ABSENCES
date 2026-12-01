@@ -5,6 +5,7 @@ import { getSupabaseServiceClient } from "@/lib/supabaseAdmin";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import crypto from "crypto";
 import QRCode from "qrcode";
+import { GET as getConductAverages } from "@/app/api/admin/conduite/averages/route";
 
 // ✅ QR court stocké en DB (table bulletin_qr_codes)
 import { getOrCreateBulletinShortCode } from "@/lib/bulletin-qr-store";
@@ -1758,14 +1759,17 @@ export async function GET(req: NextRequest) {
 
     try {
       const qs = new URLSearchParams({ class_id: classIdStr, from, to });
-      const conductAcademicYear = String(periodMeta.academic_year || classRow.academic_year || "").trim();
-      const conductPeriodCode = String(periodMeta.code || "").trim();
+      const matchingPeriod = periodsForYear.find(p => String(p.start_date) === from && String(p.end_date) === to);
+      const isCurrentRange = from === dateFrom && to === dateTo;
+      const conductAcademicYear = String(matchingPeriod?.academic_year || periodMeta.academic_year || classRow.academic_year || "").trim();
+      const conductPeriodCode = String(matchingPeriod?.code || (isCurrentRange ? periodMeta.code : "") || "").trim();
       if (conductAcademicYear) qs.set("academic_year", conductAcademicYear);
       if (conductPeriodCode) qs.set("period_code", conductPeriodCode);
       const cookie = req.headers.get("cookie") ?? "";
 
-      const r = await fetch(
-        `${req.nextUrl.origin}/api/admin/conduite/averages?${qs.toString()}`,
+      const conductUrl = `${req.nextUrl.origin}/api/admin/conduite/averages?${qs.toString()}`;
+      const r = isCSCA ? await getConductAverages(new NextRequest(conductUrl, { headers: req.headers })) : await fetch(
+        conductUrl,
         {
           method: "GET",
           headers: cookie ? { cookie } : {},
@@ -1773,7 +1777,10 @@ export async function GET(req: NextRequest) {
         }
       );
 
-      if (!r.ok) return out;
+      if (!r.ok) {
+        if (isCSCA) throw new Error(`Conduite CSCA indisponible (${r.status})`);
+        return out;
+      }
 
       const j: any = await r.json();
 
@@ -1794,13 +1801,15 @@ export async function GET(req: NextRequest) {
         const raw =
           it?.total ?? it?.avg ?? it?.value ?? it?.score ?? it?.note ?? null;
 
+        if (raw === null || raw === undefined) continue;
         const total = Number(raw);
         if (!Number.isFinite(total)) continue;
 
         out.set(sid, clamp20(total));
       }
-    } catch {
-      // ne casse jamais le bulletin si la conduite échoue
+    } catch (error) {
+      // CSCA : ne pas produire une moyenne officielle amputée de la conduite.
+      if (isCSCA) throw error;
     }
 
     return out;
@@ -3033,6 +3042,7 @@ export async function GET(req: NextRequest) {
         const isConduct = isConductSubjectId(String(s.subject_id));
 
         if (isConduct) {
+          if (isCSCA) continue; // source unique : conduite composite officielle
           conductAlreadyCounted = true;
           conductSumGen += Number(subAvg) * coeffSub;
           conductSumCoeffGen += coeffSub;
@@ -3521,6 +3531,7 @@ export async function GET(req: NextRequest) {
 
           const isConduct = conductSubjectIds.has(String(s.subject_id));
           if (isConduct) {
+            if (isCSCA) continue;
             conductAlreadyCounted = true;
             conductSumGen += Number(subAvg) * coeffSub;
             conductSumCoeffGen += coeffSub;
