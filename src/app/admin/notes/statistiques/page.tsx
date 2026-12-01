@@ -98,6 +98,7 @@ type SubjectComponent = {
   id: string;
   label?: string | null;
   short_label?: string | null;
+  level?: string | null;
 };
 
 type RegisterResponse = {
@@ -828,6 +829,26 @@ export default function AdminGradeRegisterPage() {
     }
   }
 
+  function missingRegisterComponents(): SubjectComponent[] {
+    const name = (component: SubjectComponent) => String(component.label || component.short_label || "").trim().toLocaleLowerCase("fr");
+    const components = [...(register?.components || [])];
+    // Prefer the class-level rubric to a legacy generic copy of the same rubric.
+    components.sort((a, b) => Number(b.level === register?.class?.level) - Number(a.level === register?.class?.level));
+    const seen = new Set<string>();
+    return components.filter(component => {
+      const key = name(component) || component.id;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      const matchingIds = new Set(components.filter(other => (name(other) || other.id) === key).map(other => other.id));
+      return !evaluations.some(ev => matchingIds.has(String(ev.subject_component_id || "")));
+    });
+  }
+
+  function openNewEvaluationForComponent(componentId: string) {
+    openNewEvaluation();
+    setNewEvaluation(current => ({ ...current, subject_component_id: componentId }));
+  }
+
   function openNewEvaluation() {
     setNewEvaluation({
       eval_date: currentDateForPeriod(selectedPeriod),
@@ -1378,6 +1399,22 @@ export default function AdminGradeRegisterPage() {
                 ))}
               </div>
               {!publishableEvaluations.length && <p className="mt-2 text-xs text-slate-500">Aucune évaluation publiable dans cette sélection.</p>}
+            </div>
+          )}
+          {!registerLoading && !overviewMode && ready && register && entryMode === "notes" && missingRegisterComponents().length > 0 && (
+            <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+              <p className="mb-2 text-sm font-semibold text-slate-800">Rubriques sans évaluation enregistrée</p>
+              <div className="flex flex-wrap gap-2">
+                {missingRegisterComponents().map(component => (
+                  <div key={component.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+                    <span className="font-medium text-slate-700">{component.label || component.short_label || "Rubrique"}</span>
+                    <Button type="button" tone="ghost" onClick={() => openNewEvaluationForComponent(component.id)} disabled={selectedTeacherId === "__all__" || creatingEvaluation || publishing || saving}>
+                      <Plus className="h-4 w-4" /> Créer une colonne
+                    </Button>
+                  </div>
+                ))}
+              </div>
+              {selectedTeacherId === "__all__" && <p className="mt-2 text-xs text-slate-500">Sélectionnez un enseignant pour ajouter une évaluation.</p>}
             </div>
           )}
           {registerLoading ? (
