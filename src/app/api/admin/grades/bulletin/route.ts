@@ -2228,7 +2228,7 @@ async function loadBulletin(
         }
       );
 
-      if (!r.ok) return out;
+      if (!r?.ok) return out;
 
       const j: any = await r.json();
 
