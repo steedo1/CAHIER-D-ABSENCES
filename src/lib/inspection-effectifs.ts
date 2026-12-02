@@ -7,7 +7,7 @@ export type InspectionSchool = { academicYear: string; schoolName: string; inspe
 export type InspectionStudent = { id: string; level: string; gender?: string | null; birthdate?: string | null; nationality?: string | null };
 export type InspectionReport = { school: InspectionSchool; reference: string; first: number[][]; second: number[][]; totalStudents: number; outsideFirst: number; problems: string[] };
 export function canUseInspection(settings: SchoolCyclesSettings | null | undefined) {
-  return Boolean(settings?.enabled && settings.enabledCycles.includes("primary"));
+  return Boolean(settings?.enabled && settings.enabledCycles.includes("primary") && !settings.enabledCycles.includes("secondary"));
 }
 const norm = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => (({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"} as Record<string, string>)[c] || c));
