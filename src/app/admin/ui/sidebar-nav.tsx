@@ -33,6 +33,7 @@ import { useRelayCapability } from "@/components/RelayCapabilityProvider";
 import { isFileCorrespondentPathAllowed } from "@/lib/auth/file-correspondent";
 import { isBilingualSchool } from "@/lib/school-student-programs";
 import { isBilingualGeneralDirectorFinanceEligible } from "@/lib/bilingual-general-director-finance";
+import { loadInspectionSchool } from "@/lib/inspection-effectifs-dimbokro";
 
 type NavItem = {
   href: string;
@@ -993,10 +994,26 @@ export default function SidebarNav({ role }: { role: AppRole | null }) {
     isFinanceOnlyShell,
   ]);
 
+  const [inspectionAllowed, setInspectionAllowed] = React.useState(false);
+  React.useEffect(() => {
+    let active = true;
+    setInspectionAllowed(false);
+    if (role === "admin" || role === "super_admin") {
+      void loadInspectionSchool().then(school => {
+        if (active) setInspectionAllowed(Boolean(school));
+      }).catch(() => {
+        if (active) setInspectionAllowed(false);
+      });
+    }
+    return () => { active = false; };
+  }, [role, schoolNavigation?.settings]);
+
   const statisticsItems = React.useMemo(
     () => (isInfirmier || isEducator || isFinanceManager || isFinanceOnlyShell
-      ? [] : STATISTICS_ITEMS),
-    [isInfirmier, isEducator, isFinanceManager, isFinanceOnlyShell],
+      ? [] : inspectionAllowed
+        ? [...STATISTICS_ITEMS, { href: "/admin/inspection", label: "Inspection", Icon: FileSpreadsheet }]
+        : STATISTICS_ITEMS),
+    [isInfirmier, isEducator, isFinanceManager, isFinanceOnlyShell, inspectionAllowed],
   );
 
   const conductManagementItems = React.useMemo(
