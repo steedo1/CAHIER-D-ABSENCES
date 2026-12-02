@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { buildInspectionEffectifs, loadInspectionSchool, type InspectionSchool } from "@/lib/inspection-effectifs-dimbokro";
 
 /* ─────────────────────────────────────────
    Types
@@ -305,6 +306,45 @@ type ViewMode = "tableau" | "timesheet";
 export default function AdminStatistiquesPage() {
   /* Onglets */
   const [view, setView] = useState<ViewMode>("tableau");
+  const [inspectionSchool, setInspectionSchool] = useState<InspectionSchool | null>(null);
+  const [inspectionBusy, setInspectionBusy] = useState(false);
+  const [inspectionError, setInspectionError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void loadInspectionSchool().then(school => {
+      if (active) setInspectionSchool(school);
+    }).catch(() => {
+      if (active) setInspectionSchool(null);
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function generateInspection() {
+    if (!inspectionSchool || inspectionBusy) return;
+    const win = window.open("", "_blank");
+    if (!win) {
+      setInspectionError("Autorisez les fenêtres pop-up pour imprimer la fiche.");
+      return;
+    }
+    win.document.body.textContent = "Calcul des effectifs de l’établissement…";
+    setInspectionBusy(true);
+    setInspectionError("");
+    try {
+      const html = await buildInspectionEffectifs(inspectionSchool);
+      if (!html) { win.close(); return; }
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+    } catch (error) {
+      win.close();
+      setInspectionError(error instanceof Error ? error.message : "Impossible de générer la fiche.");
+    } finally {
+      setInspectionBusy(false);
+    }
+  }
+
 
   /* Filtres communs */
   const [from, setFrom] = useState<string>(() => {
@@ -816,6 +856,32 @@ export default function AdminStatistiquesPage() {
           </button>
         </div>
       </header>
+
+      {inspectionSchool && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Effectifs scolaires</h2>
+              <p className="mt-1 text-sm text-slate-600">Fiche annuelle pour l’inspection : genre, nationalité et tranche d’âge.</p>
+              <p className="mt-1 text-xs text-slate-500">Année scolaire : {inspectionSchool.academicYear} · CP1 à CM2 · A4 portrait</p>
+            </div>
+            <Button onClick={generateInspection} disabled={inspectionBusy || !inspectionSchool.inspection.trim() || !inspectionSchool.locality.trim()}>
+              {inspectionBusy ? "Calcul en cours…" : "Fiche des effectifs – Inspection"}
+            </Button>
+          </div>
+          {!inspectionSchool.dimbokro && (
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              <label className="space-y-1 text-sm font-medium text-slate-700">Inspection (IEPP)
+                <Input value={inspectionSchool.inspection} placeholder="Nom et coordonnées de l’inspection" disabled={inspectionBusy} onChange={e => setInspectionSchool(s => s ? {...s, inspection: e.target.value} : s)} />
+              </label>
+              <label className="space-y-1 text-sm font-medium text-slate-700">Localité
+                <Input value={inspectionSchool.locality} placeholder="Localité de l’école" disabled={inspectionBusy} onChange={e => setInspectionSchool(s => s ? {...s, locality: e.target.value} : s)} />
+              </label>
+            </div>
+          )}
+          {inspectionError && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{inspectionError}</p>}
+        </section>
+      )}
 
       {/* Filtres de période (communs) */}
       <section className="rounded-2xl border border-slate-200 bg-white/90 shadow-sm p-4 md:p-5">
