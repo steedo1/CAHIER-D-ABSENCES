@@ -993,10 +993,26 @@ export default function SidebarNav({ role }: { role: AppRole | null }) {
     isFinanceOnlyShell,
   ]);
 
+  const [inspectionAllowed, setInspectionAllowed] = React.useState(false);
+  React.useEffect(() => {
+    let active = true;
+    setInspectionAllowed(false);
+    if (role === "admin" || role === "super_admin") {
+      void fetch("/api/admin/inspection/effectifs?view=eligibility", { cache: "no-store" }).then(response => {
+        if (active) setInspectionAllowed(response.ok);
+      }).catch(() => {
+        if (active) setInspectionAllowed(false);
+      });
+    }
+    return () => { active = false; };
+  }, [role, schoolNavigation?.settings]);
+
   const statisticsItems = React.useMemo(
     () => (isInfirmier || isEducator || isFinanceManager || isFinanceOnlyShell
-      ? [] : STATISTICS_ITEMS),
-    [isInfirmier, isEducator, isFinanceManager, isFinanceOnlyShell],
+      ? [] : inspectionAllowed
+        ? [...STATISTICS_ITEMS, { href: "/admin/inspection", label: "Inspection", Icon: FileSpreadsheet }]
+        : STATISTICS_ITEMS),
+    [isInfirmier, isEducator, isFinanceManager, isFinanceOnlyShell, inspectionAllowed],
   );
 
   const conductManagementItems = React.useMemo(
