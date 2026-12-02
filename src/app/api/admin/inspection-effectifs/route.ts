@@ -4,7 +4,7 @@ import { getSupabaseServiceClient } from "@/lib/supabaseAdmin";
 import { requireInstitutionRole } from "@/lib/auth/server-context";
 import { parseSchoolCyclesSettings, inferSchoolCycleFromLevel } from "@/lib/school-cycles";
 import { normalizeSchoolLevel } from "@/lib/school-levels";
-import { ageAt, genderIndex, nationalityIndex, rangeIndex, blankRows, isDimbokroInspectionSchool } from "@/lib/inspection-effectifs-dimbokro";
+import { addInspectionStudent, blankRows, isDimbokroInspectionSchool, type InspectionCoverage } from "@/lib/inspection-effectifs-dimbokro";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -55,6 +55,7 @@ export async function GET(req: NextRequest) {
   const seen = new Map<string,number>();
   const problems: string[]=[];
   let outsideFirst=0,totalStudents=0;
+  const coverage: InspectionCoverage = {missingAge:0,underSix:0,missingGender:0,missingNationality:0};
   const ids=Array.from(classes.keys());
   for (let batch=0;batch<ids.length;batch+=40) {
     for (let offset=0;;offset+=500) {
@@ -70,17 +71,12 @@ export async function GET(req: NextRequest) {
           continue;
         }
         seen.set(student.id,level);
-        const gender=genderIndex(student.gender), nationality=nationalityIndex(student.nationality), age=ageAt(student.birthdate,reference);
-        if (gender<0 || nationality<0 || age===null || age<6) {problems.push((student.full_name||student.id)+" : sexe, nationalité ou âge à vérifier");continue;}
-        const range=rangeIndex(age);
-        second[level][gender*5+range]++;
-        if (range<3) first[level][(nationality*2+gender)*3+range]++;
-        else outsideFirst++;
+        if (addInspectionStudent(first,second,coverage,level,student,reference)) outsideFirst++;
         totalStudents++;
       }
       if (data.length<500) break;
     }
   }
   if (problems.length) return reply({error:problems.length+" fiche(s) à vérifier : "+problems.slice(0,8).join(" ; ")},409);
-  return reply({school,reference,first,second,outsideFirst,totalStudents});
+  return reply({school,reference,first,second,outsideFirst,totalStudents,coverage});
 }
