@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   const {data: inst,error: instErr} = await srv.from("institutions").select("id,name,ministry_name,settings_json").eq("id",instId).maybeSingle();
   if (instErr || !inst) return reply({error:"Établissement indisponible."},503);
   const settings = parseSchoolCyclesSettings(inst.settings_json);
-  if (!settings.enabled || !settings.enabledCycles.includes("primary") || settings.enabledCycles.includes("secondary")) return reply({error:"Document réservé aux établissements primaires."},403);
+  if (!settings.enabled || !settings.enabledCycles.includes("primary")) return reply({error:"Document réservé aux établissements primaires."},403);
   const {data: year,error: yearErr} = await srv.from("academic_years").select("code").eq("institution_id",instId).eq("is_current",true).order("start_date",{ascending:false}).limit(1).maybeSingle();
   if (yearErr || !year?.code) return reply({error:"Aucune année scolaire active."},409);
   const academicYear = String(year.code);
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
     if (error || !data) return reply({error:"Impossible de charger les classes."},503);
     for (const row of data) {
       const cycle = settings.classCycleById[row.id] || inferSchoolCycleFromLevel(row.level);
-      if (cycle === "preschool") continue;
+      if (cycle === "preschool" || cycle === "secondary") continue;
       if (cycle !== "primary") return reply({error:"Un cycle ou niveau de classe doit être vérifié."},409);
       const idx = LEVELS.indexOf(normalizeSchoolLevel(row.level,"primary"));
       if (idx < 0) return reply({error:"Niveau de classe à vérifier : "+row.label},409);
