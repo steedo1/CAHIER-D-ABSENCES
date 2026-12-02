@@ -2,6 +2,7 @@
 const LEVELS = ["CP1", "CP2", "CE1", "CE2", "CM1", "CM2"] as const;
 const RANGES = ["6-11", "12-15", "16-18", "19-45", "+ de 45"];
 type ClassRow = { id: string; level?: string | null; label?: string | null; name?: string | null };
+export type InspectionSchool = { academicYear: string; schoolName: string; inspection: string; locality: string; dimbokro: boolean; ministry: string };
 type RosterStudent = { id: string; full_name?: string; gender?: string | null; birthdate?: string | null; nationality?: string | null };
 type Roster = { class: ClassRow; institution: { id: string; name: string }; students: RosterStudent[] };
 const norm = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -17,6 +18,11 @@ function levelIndex(c: ClassRow) {
     if (match) return LEVELS.findIndex(l => l.toLowerCase() === match[1]);
   }
   return -1;
+}
+function isPrimaryOnly(classes: ClassRow[]) {
+  return classes.some(c => levelIndex(c) >= 0) && classes.every(c =>
+    levelIndex(c) >= 0 || [c.level, c.label].some(v => /^(?:ps|ms|gs|petite section|moyenne section|grande section|maternelle)(?:$|[\s-])/.test(norm(v)))
+  );
 }
 function ageAt(birth: unknown, date: string): number | null {
   const b = String(birth || "").slice(0, 10);
@@ -66,13 +72,34 @@ async function getJson<T>(url: string): Promise<T> {
   return data as T;
 }
 
-export async function buildInspectionEffectifs(academicYear: string, schoolName: string) {
-  if (!academicYear || !isDimbokroInspectionSchool(schoolName)) throw new Error("Modèle réservé à l’EPC Dimbokro.");
+export async function loadInspectionSchool(): Promise<InspectionSchool | null> {
+  const [role, classes, settings] = await Promise.all([
+    getJson<{role: string}>("/api/auth/role"),
+    getJson<{items: ClassRow[]; academic_year: string}>("/api/admin/classes?limit=999"),
+    getJson<{institution_name: string; ministry_name?: string; settings_json?: Record<string, unknown>}>("/api/admin/institution/settings"),
+  ]);
+  if (!["admin", "super_admin"].includes(role.role) || !classes.academic_year || !Array.isArray(classes.items) || classes.items.length >= 999 || !isPrimaryOnly(classes.items) || !settings.institution_name) return null;
+  const dimbokro = isDimbokroInspectionSchool(settings.institution_name);
+  return {
+    academicYear: classes.academic_year,
+    schoolName: settings.institution_name,
+    dimbokro,
+    inspection: dimbokro ? "IEPP DIMBOKRO BP 272 TEL : 27 30 62 50 62/07 48 84 36 70" : String(settings.settings_json?.inspection_name || settings.settings_json?.iepp || ""),
+    locality: dimbokro ? "Dimbokro" : String(settings.settings_json?.locality || settings.settings_json?.city || ""),
+    ministry: settings.ministry_name || "MINISTÈRE DE L’ÉDUCATION NATIONALE",
+  };
+}
+
+export async function buildInspectionEffectifs(school: InspectionSchool) {
+  const {academicYear, schoolName} = school;
+  const authorized = await loadInspectionSchool();
+  if (!authorized || authorized.academicYear !== academicYear || authorized.schoolName !== schoolName) throw new Error("Fiche réservée aux écoles primaires.");
   const query = "?academic_year=" + encodeURIComponent(academicYear);
   const date = new Intl.DateTimeFormat("en-CA", {timeZone:"Africa/Abidjan",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const reference = ["year","month","day"].map(t => date.find(p => p.type === t)?.value).join("-");
   const classes = await getJson<{items: ClassRow[]; academic_year: string}>("/api/admin/classes" + query + "&limit=999");
   if (!Array.isArray(classes.items) || classes.academic_year !== academicYear || classes.items.length >= 999) throw new Error("Liste des classes incomplète ou année scolaire incorrecte.");
+  if (!isPrimaryOnly(classes.items)) throw new Error("Fiche réservée aux écoles primaires.");
   const primary = classes.items.filter(c => levelIndex(c) >= 0);
   if (!primary.length) throw new Error("Aucune classe du CP1 au CM2 trouvée.");
   const first = blankRows(12), second = blankRows(10);
@@ -82,7 +109,7 @@ export async function buildInspectionEffectifs(academicYear: string, schoolName:
   let institutionId = "";
   for (const c of primary) {
     const roster = await getJson<Roster>("/api/admin/classes/" + encodeURIComponent(c.id) + "/roster" + query);
-    if (!roster.institution?.id || !isDimbokroInspectionSchool(roster.institution.name) || (institutionId && institutionId !== roster.institution.id) || !Array.isArray(roster.students)) throw new Error("Établissement ou liste de classe non valide.");
+    if (!roster.institution?.id || norm(roster.institution.name) !== norm(schoolName) || (institutionId && institutionId !== roster.institution.id) || !Array.isArray(roster.students)) throw new Error("Établissement ou liste de classe non valide.");
     institutionId = roster.institution.id;
     const level = levelIndex(c);
     for (const student of roster.students) {
@@ -112,7 +139,14 @@ export async function buildInspectionEffectifs(academicYear: string, schoolName:
   if (outsideFirst && !window.confirm(outsideFirst + " élève(s) de plus de 18 ans figurent uniquement dans le second tableau, conformément aux tranches du formulaire. Continuer ?")) return null;
   const firstTable = '<table class="first"><colgroup><col style="width:13mm"><col span="17"></colgroup><thead><tr><th rowspan="3"></th><th colspan="8">IVOIRIENS</th><th colspan="8">NON IVOIRIENS</th><th rowspan="3">TG</th></tr><tr><th colspan="4">GARÇONS</th><th colspan="4">FILLES</th><th colspan="4">Garçons</th><th colspan="4">FILLES</th></tr><tr>' + headerRanges(RANGES.slice(0, 3), 4) + '</tr></thead><tbody>' + bodyRows(first,4,3,true) + '</tbody></table>';
   const secondTable = '<table class="second"><colgroup><col style="width:13mm"><col span="12"></colgroup><thead><tr><th rowspan="2"></th><th colspan="6">GARÇONS</th><th colspan="6">FILLES</th></tr><tr>' + headerRanges(RANGES,2) + '</tr></thead><tbody>' + bodyRows(second,2,5,false) + '</tbody></table>';
+  const header = authorized.dimbokro
+    ? "MINISTÈRE DE L’ÉDUCATION NATIONALE, DE<br>L’ENSEIGNEMENT TECHNIQUE ET DE LA<br>FORMATION PROFESSIONNELLE<br>........................................<br>DIRECTION DE L’ALPHABÉTISATION ET DE<br>L’ÉDUCATION NON FORMELLE (DAENF)<br>........................................<br>"
+    : esc(authorized.ministry) + "<br>........................................<br>";
+  const inspection = authorized.dimbokro ? authorized.inspection : school.inspection.trim();
+  const locality = authorized.dimbokro ? authorized.locality : school.locality.trim();
+  const schoolLabel = authorized.dimbokro ? "STRUCTURE ISLAMIQUE D’ÉDUCATION (SIE) DE : " : "ÉTABLISSEMENT : ";
+  if (!inspection || !locality) throw new Error("Renseignez le nom de l’inspection et la localité.");
   return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Fiche des effectifs – Inspection</title><style>' +
     '@page{size:A4 portrait;margin:12mm 10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111;margin:0;font-size:10pt}main{width:190mm;max-width:100%;margin:auto}.heading{display:grid;grid-template-columns:58% 42%;font-size:8.7pt;line-height:1.5}.right{text-align:center}.meta{display:flex;justify-content:space-between;margin-top:3mm;font-size:9pt}h1{font-size:10pt;text-align:center;margin:12mm 0 14mm;font-weight:600}h2{font-size:10pt;margin:0 0 10mm;text-decoration:underline;font-weight:400}h3{font-size:9.5pt;text-align:center;margin:8mm 0 3mm;text-decoration:underline}table{border-collapse:collapse;width:100%;table-layout:fixed;break-inside:avoid}th,td{border:.5pt solid #222;text-align:center;padding:1.1mm .2mm;font-size:7.4pt;line-height:1.2;overflow-wrap:normal}th{font-weight:500}tbody th:first-child{width:13mm}thead th{font-size:7pt}.second{width:91%;margin:auto}.second tbody th:first-child{width:13mm}.total{font-weight:700}.date{text-align:right;margin:16mm 15mm 0 0;font-size:9pt}.toolbar{margin:8mm auto;text-align:center}.toolbar button{padding:10px 18px;font:inherit}@media print{.toolbar{display:none}main{width:auto;max-width:none}}' +
-    '</style></head><body><div class="toolbar"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button></div><main><div class="heading"><div>MINISTÈRE DE L’ÉDUCATION NATIONALE, DE<br>L’ENSEIGNEMENT TECHNIQUE ET DE LA<br>FORMATION PROFESSIONNELLE<br>........................................<br>DIRECTION DE L’ALPHABÉTISATION ET DE<br>L’ÉDUCATION NON FORMELLE (DAENF)<br>........................................<br>IEPP DIMBOKRO BP 272 TEL : 27 30 62 50 62/07 48 84 36 70</div><div class="right">RÉPUBLIQUE DE CÔTE D’IVOIRE<br>........................................<br>UNION – DISCIPLINE – TRAVAIL</div></div><div class="meta"><span>LOCALITÉ : Dimbokro</span><span>Année scolaire : ' + esc(academicYear) + '</span></div><h1>TABLEAU DES EFFECTIFS DES ÉLÈVES PAR GENRE, PAR NATIONALITÉ ET PAR ÂGE</h1><h2>STRUCTURE ISLAMIQUE D’ÉDUCATION (SIE) DE : ' + esc(schoolName) + '</h2>' + firstTable + '<h3>TABLEAU DES EFFECTIFS PAR GENRE ET PAR TRANCHE D’ÂGE</h3>' + secondTable + '<p class="date">Fait à Dimbokro, le ' + esc(reference.split("-").reverse().join("/")) + '</p></main></body></html>';
+    '</style></head><body><div class="toolbar"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button></div><main><div class="heading"><div>' + header + esc(inspection) + '</div><div class="right">RÉPUBLIQUE DE CÔTE D’IVOIRE<br>........................................<br>UNION – DISCIPLINE – TRAVAIL</div></div><div class="meta"><span>LOCALITÉ : ' + esc(locality) + '</span><span>Année scolaire : ' + esc(academicYear) + '</span></div><h1>TABLEAU DES EFFECTIFS DES ÉLÈVES PAR GENRE, PAR NATIONALITÉ ET PAR ÂGE</h1><h2>' + schoolLabel + esc(schoolName) + '</h2>' + firstTable + '<h3>TABLEAU DES EFFECTIFS PAR GENRE ET PAR TRANCHE D’ÂGE</h3>' + secondTable + '<p class="date">Fait à ' + esc(locality) + ', le ' + esc(reference.split("-").reverse().join("/")) + '</p></main></body></html>';
 }
