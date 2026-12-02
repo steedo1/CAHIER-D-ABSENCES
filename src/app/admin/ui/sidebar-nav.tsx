@@ -366,7 +366,7 @@ const CALLS_CONTROL_ITEMS: NavItem[] = [
     label: "Vue par créneau",
     Icon: BarChart3,
   },
-  { href: "/admin/statistiques", label: "Contrôle enseignants", Icon: BarChart3 },
+  { href: "/admin/statistiques", label: "Statistiques", Icon: BarChart3 },
 ];
 
 /* =========================
