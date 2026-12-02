@@ -33,7 +33,6 @@ import { useRelayCapability } from "@/components/RelayCapabilityProvider";
 import { isFileCorrespondentPathAllowed } from "@/lib/auth/file-correspondent";
 import { isBilingualSchool } from "@/lib/school-student-programs";
 import { isBilingualGeneralDirectorFinanceEligible } from "@/lib/bilingual-general-director-finance";
-import { loadInspectionSchool } from "@/lib/inspection-effectifs-dimbokro";
 
 type NavItem = {
   href: string;
@@ -999,8 +998,8 @@ export default function SidebarNav({ role }: { role: AppRole | null }) {
     let active = true;
     setInspectionAllowed(false);
     if (role === "admin" || role === "super_admin") {
-      void loadInspectionSchool().then(school => {
-        if (active) setInspectionAllowed(Boolean(school));
+      void fetch("/api/admin/inspection/effectifs?view=eligibility", { cache: "no-store" }).then(response => {
+        if (active) setInspectionAllowed(response.ok);
       }).catch(() => {
         if (active) setInspectionAllowed(false);
       });
