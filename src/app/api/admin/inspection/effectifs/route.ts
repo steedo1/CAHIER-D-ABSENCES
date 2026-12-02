@@ -44,6 +44,8 @@ export async function GET(request: NextRequest) {
   if (!configuration.enabled && (!classes.some(c=>cycleOf(c)==="primary") ||
       classes.some(c=>!["primary","preschool"].includes(cycleOf(c) || ""))))
     return reply({error:"Rubrique réservée aux écoles primaires."},403);
+  if (classes.some(c => inferSchoolCycleFromLevel(c.level) === "secondary" || cycleOf(c) === "secondary"))
+    return reply({error:"Rubrique réservée aux écoles primaires."},403);
   const primary = classes.filter(c => cycleOf(c)==="primary");
   const dimbokro = institution.code_unique === EPC_DIMBOKRO_CODE;
   const settings = (institution.settings_json || {}) as Record<string,unknown>;
