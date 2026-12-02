@@ -8,7 +8,7 @@ const norm = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => (({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"} as Record<string, string>)[c] || c));
 export function isDimbokroInspectionSchool(name: string) {
   const n = norm(name).replace(/e\s*\.\s*p\s*\.\s*c\.?/g, "epc");
-  return /dimbokro/.test(n) && /(?:\bepc\b|franco[\s-]*arabe|ecole|islamique)/.test(n);
+  return /dimbokro/.test(n) && /(?:\bepc\b|franco[\s-]*arabe)/.test(n);
 }
 function levelIndex(c: ClassRow) {
   for (const raw of [c.level, c.label, c.name]) {
@@ -33,8 +33,8 @@ function genderIndex(v: unknown) {
 }
 function nationalityIndex(v: unknown) {
   const n = norm(v).replace(/[’']/g, "").replace(/[-\s]+/g, " ").trim();
-  if (!n || /^(?:[-?.]+|n\/?a|neant|inconnue?|non renseigne[e]?|a preciser|autre|indeterminee?)$/.test(n)) return -1;
-  if (/^(?:ci|civ|ivoirien(?:ne)?|ivoire|cote d ?ivoire|iv)$/.test(n)) return 0;
+  if (!n || /^(?:[-?.]+|n\/?a|neant|inconnue?|non renseigne[e]?|a preciser|autre|indeterminee?|0|sans nationalite)$/.test(n)) return -1;
+  if (/^(?:ci|civ|ivoirien(?:ne|\(ne\))?|ivoire|cote d ?ivoire|iv)$/.test(n)) return 0;
   return 1;
 }
 function rangeIndex(age: number) {
