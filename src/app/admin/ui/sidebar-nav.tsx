@@ -993,10 +993,17 @@ export default function SidebarNav({ role }: { role: AppRole | null }) {
     isFinanceOnlyShell,
   ]);
 
+  const primaryInspectionEnabled = Boolean(
+    isAdmin && schoolNavigation?.settings.enabled &&
+    schoolNavigation.settings.enabledCycles.includes("primary") &&
+    !schoolNavigation.settings.enabledCycles.includes("secondary")
+  );
   const statisticsItems = React.useMemo(
     () => (isInfirmier || isEducator || isFinanceManager || isFinanceOnlyShell
-      ? [] : STATISTICS_ITEMS),
-    [isInfirmier, isEducator, isFinanceManager, isFinanceOnlyShell],
+      ? [] : primaryInspectionEnabled
+        ? [...STATISTICS_ITEMS, {href: "/admin/inspection", label: "Inspection", Icon: FileSpreadsheet}]
+        : STATISTICS_ITEMS),
+    [isInfirmier, isEducator, isFinanceManager, isFinanceOnlyShell, primaryInspectionEnabled],
   );
 
   const conductManagementItems = React.useMemo(
