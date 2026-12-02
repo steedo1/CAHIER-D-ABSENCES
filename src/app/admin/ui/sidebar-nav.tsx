@@ -32,6 +32,7 @@ import { startVisiblePoll } from "@/lib/visible-poll";
 import { useRelayCapability } from "@/components/RelayCapabilityProvider";
 import { isFileCorrespondentPathAllowed } from "@/lib/auth/file-correspondent";
 import { isBilingualSchool } from "@/lib/school-student-programs";
+import { canShowInspection } from "@/lib/inspection-effectifs-dimbokro";
 import { isBilingualGeneralDirectorFinanceEligible } from "@/lib/bilingual-general-director-finance";
 
 type NavItem = {
@@ -470,6 +471,7 @@ const CALLS_CONTROL_ITEMS: NavItem[] = [
     href: "/admin/statistiques",
     label: "Contrôle enseignants",
     Icon: BarChart3,
+    exact: true,
   },
 ];
 
@@ -993,10 +995,13 @@ export default function SidebarNav({ role }: { role: AppRole | null }) {
     isFinanceOnlyShell,
   ]);
 
+  const showPrimaryInspection = isAdmin && canShowInspection(schoolNavigation?.settings);
   const statisticsItems = React.useMemo(
     () => (isInfirmier || isEducator || isFinanceManager || isFinanceOnlyShell
-      ? [] : STATISTICS_ITEMS),
-    [isInfirmier, isEducator, isFinanceManager, isFinanceOnlyShell],
+      ? [] : showPrimaryInspection
+        ? [...STATISTICS_ITEMS, { href: "/admin/statistiques/inspection", label: "Inspection", Icon: FileText }]
+        : STATISTICS_ITEMS),
+    [isInfirmier, isEducator, isFinanceManager, isFinanceOnlyShell, showPrimaryInspection],
   );
 
   const conductManagementItems = React.useMemo(
