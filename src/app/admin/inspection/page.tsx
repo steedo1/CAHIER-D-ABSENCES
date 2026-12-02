@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FileSpreadsheet, Printer, RefreshCw } from "lucide-react";
-import { buildInspectionEffectifs, loadInspectionSchool, type InspectionSchool } from "@/lib/inspection-effectifs-dimbokro";
+import { renderInspectionReport, type InspectionReport, type InspectionSchool } from "@/lib/inspection-effectifs";
 
 const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -16,7 +16,12 @@ export default function InspectionPage() {
 
   useEffect(() => {
     let active = true;
-    void loadInspectionSchool().then(value => {
+    void fetch("/api/admin/inspection/effectifs?view=eligibility", { cache: "no-store" }).then(async response => {
+      if (response.status === 403) return null;
+      const data = await response.json();
+      if (!response.ok || !data.ok || !data.school) throw new Error(data.error || "Vérification indisponible.");
+      return data.school as InspectionSchool;
+    }).then(value => {
       if (active) setSchool(value);
     }).catch(() => {
       if (active) setError("Impossible de vérifier le périmètre scolaire. Actualisez la page.");
@@ -32,8 +37,14 @@ export default function InspectionPage() {
     setHtml("");
     setError("");
     try {
-      const document = await buildInspectionEffectifs(school);
-      if (document) setHtml(document);
+      const response = await fetch("/api/admin/inspection/effectifs", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok || !data.ok || !data.report) throw new Error(data.error || "Impossible de générer la fiche.");
+      const report = data.report as InspectionReport;
+      if (report.school.schoolName !== school.schoolName || report.school.academicYear !== school.academicYear) throw new Error("Le contexte scolaire a changé. Actualisez la page.");
+      if (report.problems.length) throw new Error(report.problems.length + " anomalie(s) à corriger avant impression : " + report.problems.slice(0, 8).join(" ; ") + (report.problems.length > 8 ? " ; …" : ""));
+      if (report.outsideFirst && !window.confirm(report.outsideFirst + " élève(s) de plus de 18 ans figurent uniquement dans le second tableau. Continuer ?")) return;
+      setHtml(renderInspectionReport(report, school.inspection, school.locality));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Impossible de générer la fiche.");
     } finally {
