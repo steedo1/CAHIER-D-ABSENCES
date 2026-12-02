@@ -11,7 +11,6 @@ import {
   type ReactNode,
   type SelectHTMLAttributes,
 } from "react";
-import { buildInspectionEffectifs, isDimbokroInspectionSchool } from "@/lib/inspection-effectifs-dimbokro";
 
 /* =========================
    UI helpers
@@ -1486,33 +1485,6 @@ export default function AdminStudentsByClassPage() {
     }
   }
 
-  async function generateInspectionEffectifs() {
-    if (role !== "admin" && role !== "super_admin") return;
-    const schoolName = institutionDisplayName(cfg);
-    if (!isDimbokroInspectionSchool(schoolName) || !academicYear) return;
-    const win = window.open("", "_blank");
-    if (!win) {
-      setMsg("Autorisez les fenêtres pop-up pour ouvrir la fiche des effectifs.");
-      return;
-    }
-    win.document.body.textContent = "Calcul des effectifs de l’établissement…";
-    setDocsLoading(true);
-    setMsg(null);
-    try {
-      const html = await buildInspectionEffectifs(academicYear, schoolName);
-      if (!html) { win.close(); return; }
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
-      win.focus();
-    } catch (e) {
-      win.close();
-      setMsg(e instanceof Error ? e.message : "Impossible de générer la fiche des effectifs.");
-    } finally {
-      setDocsLoading(false);
-    }
-  }
-
   if (authErr) {
     return (
       <main className="mx-auto max-w-6xl p-6">
@@ -1558,16 +1530,6 @@ export default function AdminStudentsByClassPage() {
               >
                 Liste PDF (classe)
               </Button>
-              {(role === "admin" || role === "super_admin") && isDimbokroInspectionSchool(institutionDisplayName(cfg)) ? (
-                <Button
-                  tone="emerald"
-                  onClick={generateInspectionEffectifs}
-                  disabled={loading || docsLoading || !academicYear}
-                  title="Générer la fiche annuelle de tous les niveaux du CP1 au CM2"
-                >
-                  Fiche des effectifs – Inspection
-                </Button>
-              ) : null}
 
             </div>
           </div>
