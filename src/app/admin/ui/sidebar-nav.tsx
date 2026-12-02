@@ -995,8 +995,7 @@ export default function SidebarNav({ role }: { role: AppRole | null }) {
 
   const primaryInspectionEnabled = Boolean(
     isAdmin && schoolNavigation?.settings.enabled &&
-    schoolNavigation.settings.enabledCycles.includes("primary") &&
-    !schoolNavigation.settings.enabledCycles.includes("secondary")
+    schoolNavigation.settings.enabledCycles.includes("primary")
   );
   const statisticsItems = React.useMemo(
     () => (isInfirmier || isEducator || isFinanceManager || isFinanceOnlyShell
