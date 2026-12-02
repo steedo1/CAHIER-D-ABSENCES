@@ -42,7 +42,7 @@ export default function InspectionPage() {
         <label className="text-sm font-medium text-slate-700">Inspection (IEPP)<input className="mt-1 w-full rounded-lg border border-slate-300 p-2" value={school.inspection} disabled={busy} onChange={e=>setSchool(s=>s?{...s,inspection:e.target.value}:s)}/></label>
         <label className="text-sm font-medium text-slate-700">Localité<input className="mt-1 w-full rounded-lg border border-slate-300 p-2" value={school.locality} disabled={busy} onChange={e=>setSchool(s=>s?{...s,locality:e.target.value}:s)}/></label>
       </div>}
-      <p className="mt-4 text-xs text-slate-500">Les effectifs sont calculés à partir des inscriptions administratives actives, sans compter deux fois les élèves liés à plusieurs enseignements.</p>
+      <p className="mt-4 text-xs text-slate-500">Les effectifs sont calculés à partir des inscriptions administratives actives, sans doublon. Si des renseignements manquent, le tirage reste possible : une note indique les effectifs non ventilés, sans inventer de données.</p>
     </section>}
     {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
   </main>;
