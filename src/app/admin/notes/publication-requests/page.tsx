@@ -453,6 +453,9 @@ export default function AdminGradePublicationRequestsPage() {
   const [query, setQuery] = useState("");
   const [comment, setComment] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
+  const [canCorrectPublished, setCanCorrectPublished] = useState(false);
+  const [editingPublished, setEditingPublished] = useState(false);
+  const [corrections, setCorrections] = useState<Record<string, string>>({});
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -541,6 +544,9 @@ export default function AdminGradePublicationRequestsPage() {
   }
 
   async function openDetail(item: RequestItem) {
+    setEditingPublished(false);
+    setCorrections({});
+    setCanCorrectPublished(false);
     setSelected(item);
     setDetail(null);
     setComment(item.review_comment || "");
@@ -569,11 +575,51 @@ export default function AdminGradePublicationRequestsPage() {
 
       setSelected((json.item as RequestItem) || item);
       setDetail((json.detail as Detail) || null);
+      setCanCorrectPublished(json.can_correct_published === true);
     } catch (e: any) {
       setErr(e?.message || "Erreur de chargement du détail.");
     } finally {
       setDetailLoading(false);
     }
+  }
+
+  async function savePublishedCorrections() {
+    if (!selected || !detail || !selectedHasExactClassScope || !canCorrectPublished || actionBusy) return;
+    const items: {student_id: string; old_score: number; score: number}[] = [];
+    for (const student of detail.students) {
+      const raw = corrections[student.student_id];
+      if (raw === undefined || student.score === null) continue;
+      const score = Number(raw.trim().replace(",", "."));
+      if (!raw.trim() || !Number.isFinite(score) || score < 0 || score > selected.scale || Math.abs(score * 100 - Math.round(score * 100)) > 1e-7) {
+        setErr("Saisissez des notes valides, entre 0 et " + selected.scale + ", avec deux décimales au maximum.");
+        return;
+      }
+      if (score !== student.score) items.push({student_id: student.student_id, old_score: student.score, score});
+    }
+    if (!items.length) { setErr("Aucune note modifiée."); return; }
+    if (!window.confirm("Confirmer la correction et la republication officielle de " + items.length + " note(s) ?")) return;
+    setActionBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/admin/grades/publication-requests", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          evaluation_id: selected.evaluation_id, action: "correct_published", expected_version: selected.publication_version,
+          corrections: items, comment: comment.trim() || null, queue_push: true,
+          education_type: educationScope.educationType, formation_code: educationScope.formationCode || null,
+          formation_level_code: educationScope.levelCode || null, class_id: educationScope.classId || null,
+          grading_period_id: selectedPeriodId || null,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) throw new Error(json.message || json.error || "Correction impossible.");
+      await loadRequests(status);
+      await openDetail(selected);
+      setMsg("Notes corrigées et republiées officiellement. L’ancienne version est conservée.");
+    } catch (e: any) {
+      setErr(e?.message || "Correction impossible.");
+    } finally { setActionBusy(false); }
   }
 
   async function submitAction(action: "approve" | "request_changes") {
@@ -709,6 +755,9 @@ export default function AdminGradePublicationRequestsPage() {
     setSelected(null);
     setDetail(null);
     setComment("");
+    setEditingPublished(false);
+    setCorrections({});
+    setCanCorrectPublished(false);
     void loadRequests(status);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -1106,6 +1155,24 @@ export default function AdminGradePublicationRequestsPage() {
                     </div>
                   </div>
 
+                  {selected.publication_status === "published" && canCorrectPublished && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+                      <div className="text-sm text-indigo-900">
+                        <strong>Correction administrative</strong>
+                        <p>{selectedHasExactClassScope ? "Modifiez les notes publiées, sans perdre leur historique." : "Sélectionnez d’abord exactement la classe de cette évaluation."}</p>
+                      </div>
+                      {editingPublished ? (
+                        <div className="flex flex-wrap gap-2">
+                          <GhostButton tone="red" disabled={actionBusy} onClick={() => { setEditingPublished(false); setCorrections({}); }}>Annuler</GhostButton>
+                          <Button tone="emerald" disabled={actionBusy || !Object.keys(corrections).length} onClick={savePublishedCorrections}>
+                            {actionBusy ? "Enregistrement…" : "Corriger et republier"}
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button tone="emerald" disabled={!selectedHasExactClassScope || actionBusy} onClick={() => { setEditingPublished(true); setComment(""); setErr(null); }}>Modifier les notes</Button>
+                      )}
+                    </div>
+                  )}
                   <div className="overflow-hidden rounded-2xl border">
                     <div className="max-h-[420px] overflow-auto">
                       <table className="min-w-full text-sm">
@@ -1131,7 +1198,13 @@ export default function AdminGradePublicationRequestsPage() {
                                 {student.student_name}
                               </td>
                               <td className="px-3 py-2 text-right">
-                                <span
+                                {editingPublished && student.score !== null ? (
+                                  <input type="text" inputMode="decimal" aria-label={"Note de " + student.student_name}
+                                    className="w-20 rounded-lg border border-indigo-300 bg-white px-2 py-1.5 text-right font-semibold"
+                                    disabled={actionBusy}
+                                    value={corrections[student.student_id] ?? String(student.score)}
+                                    onChange={e => setCorrections(prev => ({...prev, [student.student_id]: e.target.value}))} />
+                                ) : <span
                                   className={[
                                     "inline-flex rounded-full px-2 py-1 text-xs font-semibold",
                                     student.score === null
@@ -1142,7 +1215,7 @@ export default function AdminGradePublicationRequestsPage() {
                                   ].join(" ")}
                                 >
                                   {scoreLabel(student.score, selected.scale)}
-                                </span>
+                                </span>}
                               </td>
                               <td className="px-3 py-2 text-slate-500">
                                 {student.comment || (student.has_score ? "" : "NC / Non saisie")}
@@ -1173,7 +1246,7 @@ export default function AdminGradePublicationRequestsPage() {
                       rows={3}
                       value={comment}
                       onChange={(e) => setComment(e.target.value)}
-                      placeholder="Commentaire facultatif pour valider, obligatoire pour demander correction..."
+                      placeholder={editingPublished ? "Motif facultatif de la correction administrative" : "Commentaire facultatif pour valider, obligatoire pour demander correction..."}
                     />
 
                     <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
