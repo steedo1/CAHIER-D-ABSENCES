@@ -148,6 +148,7 @@ type BulletinAnnualCoverage = {
 
 type BulletinItemBase = {
   student_id: string;
+  official_track_code?: string | null;
   full_name: string;
   matricule: string | null;
 
@@ -1955,6 +1956,12 @@ function StudentBulletinCard({
             <div>
               <span className="font-semibold">Classe : </span>
               <span>{classInfo.label}</span>
+              {(item.official_track_code === "1ereA1" || item.official_track_code === "tleA1" ||
+                item.official_track_code === "1ereA2" || item.official_track_code === "tleA2") && (
+                <span> — <span className="font-semibold">Série : </span>{
+                  item.official_track_code === "1ereA1" || item.official_track_code === "tleA1" ? "A1" : "A2"
+                }</span>
+              )}
             </div>
             <div>
               <span className="font-semibold">Effectif : </span>
