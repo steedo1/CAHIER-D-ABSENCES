@@ -2255,7 +2255,7 @@ export async function GET(req: NextRequest) {
 
   // Le barème individuel ne modifie pas les notes ni la classe physique.
   // Ne jamais emprunter le barème de la série A2 pour un élève A1, ou inversement.
-  const studentSubjectConfig = <T extends { subject_id: string; coeff_bulletin: number; include_in_average: boolean }>(studentId: string, base: T): T => {
+  const studentSubjectConfig = <T extends { subject_id: string; coeff_bulletin: number | null; include_in_average: boolean }>(studentId: string, base: T): T => {
     const track = studentTrackById.get(studentId);
     if (!track || !STRICT_OFFICIAL_COEFF_LEVELS.has(track) || track === officialCoeffLevel) return base;
     const row = pickBestCoeffRow(coeffRowsBySubject.get(base.subject_id) || [], [track]);
