@@ -3024,6 +3024,8 @@ export async function GET(req: NextRequest) {
 
         for (const it of g.items) {
           const sid = it.subject_id;
+          // Latin et Religion ne doivent pas être comptés une deuxième fois dans les bilans CSCA.
+          if (isCSCA && isCSCALatinOrReligionSubjectMeta(subjectById.get(sid))) continue;
 
           const ps = (per_subject as any[]).find((x) => x.subject_id === sid);
           const subAvg = ps?.avg20 ?? null;
