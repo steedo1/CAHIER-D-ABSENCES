@@ -2994,7 +2994,6 @@ export async function GET(req: NextRequest) {
         subject_id: s.subject_id,
         avg20,
         coeff_bulletin: s.coeff_bulletin,
-        include_in_average: s.include_in_average,
 
         // ✅ Bonus matière appliqué au bulletin sans casser l'ancien front.
         // avg20 = moyenne finale matière ; avg20_before_bonus garde la trace brute.
@@ -3171,7 +3170,6 @@ export async function GET(req: NextRequest) {
 
     return {
       student_id: cs.student_id,
-      official_track_code: studentTrackById.get(cs.student_id) ?? null,
       full_name: fullName,
       matricule: stu.matricule || null,
 
