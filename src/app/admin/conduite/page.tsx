@@ -63,30 +63,9 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 /* ─────────────────────────────────────────
    Helpers noms/prénoms
 ────────────────────────────────────────── */
-function splitNomPrenoms(full: string) {
-  const s = (full ?? "").trim().replace(/\s+/g, " ");
-  if (!s) return { nom: "", prenoms: "" };
-  if (s.includes(",")) {
-    const [prenoms, nom] = s.split(",").map((x) => x.trim());
-    return { nom: nom ?? "", prenoms: prenoms ?? "" };
-  }
-  const parts = s.split(" ");
-  if (parts.length === 1) return { nom: s, prenoms: "" };
-  const last = parts[parts.length - 1];
-  const rest = parts.slice(0, -1).join(" ");
-  const isUpper = /^[A-ZÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸ\-']+$/.test(last);
-  if (parts.length === 2 || isUpper) return { nom: last, prenoms: rest };
-  return { nom: last, prenoms: rest };
-}
-
+// L’API fournit déjà le nom de famille suivi des prénoms.
 function nomPrenom(full: string) {
-  const { nom, prenoms } = splitNomPrenoms(full);
-  return `${nom} ${prenoms}`.trim();
-}
-
-function nomKey(full: string) {
-  const { nom } = splitNomPrenoms(full);
-  return (nom || "").trim();
+  return (full ?? "").trim();
 }
 
 function fmtNote(n: number | null | undefined) {
@@ -754,22 +733,8 @@ export default function ConduitePage() {
     }
   }
 
-  /* Tri alphabétique (A → Z) sur le NOM */
-  const sortedItems = useMemo(() => {
-    const coll = new Intl.Collator("fr", {
-      sensitivity: "base",
-      ignorePunctuation: true,
-    });
-    const list = [...items];
-    list.sort((a, b) => {
-      const ak = nomKey(a.full_name);
-      const bk = nomKey(b.full_name);
-      const byNom = coll.compare(ak, bk);
-      if (byNom !== 0) return byNom;
-      return coll.compare(nomPrenom(a.full_name), nomPrenom(b.full_name));
-    });
-    return list;
-  }, [items]);
+  // Conserver le tri de l’API sur les champs nom puis prénoms.
+  const sortedItems = items;
 
   function rubricMax(key: RubricKey) {
     if (key === "assiduite") return maxes.ass;

@@ -973,16 +973,23 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: eErr.message }, { status: 400 });
   }
 
-  const rosterByStudent = new Map<string, { student_id: string; full_name: string }>();
+  const rosterByStudent = new Map<string, { student_id: string; full_name: string; last_name: string; first_name: string }>();
   for (const r of enroll ?? []) {
     const s = (r as any).students;
     if (!s?.id || rosterByStudent.has(s.id)) continue;
     rosterByStudent.set(s.id, {
       student_id: s.id,
-      full_name: `${s.last_name ?? ""} ${s.first_name ?? ""}`.trim() || "—",
+      last_name: String(s.last_name ?? "").trim(),
+      first_name: String(s.first_name ?? "").trim(),
+      full_name: `${String(s.last_name ?? "").trim()} ${String(s.first_name ?? "").trim()}`.trim() || "—",
     });
   }
-  const roster = Array.from(rosterByStudent.values());
+  const nameCollator = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
+  const roster = Array.from(rosterByStudent.values()).sort((a, b) =>
+    nameCollator.compare(a.last_name, b.last_name) ||
+    nameCollator.compare(a.first_name, b.first_name) ||
+    a.student_id.localeCompare(b.student_id),
+  );
 
   const studentIds = roster
     .map((r) => r.student_id)
@@ -1668,12 +1675,7 @@ export async function GET(req: NextRequest) {
         absence_minutes: Number(absenceMinutes.toFixed(0)),
         tardy_minutes: Number(tardyMinutes.toFixed(0)),
       };
-    })
-    .sort((a, b) =>
-      a.full_name.localeCompare(b.full_name, undefined, {
-        numeric: true,
-      }),
-    );
+    });
 
   const class_label = (cls as any).label ?? "";
 

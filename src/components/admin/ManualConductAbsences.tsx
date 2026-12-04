@@ -36,7 +36,8 @@ export default function ManualConductAbsences({ classId, academicYear, periodCod
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Impossible de charger les élèves.");
       if (controller.signal.aborted) return;
-      const rows: ManualConductItem[] = (data.items || []).sort((a: ManualConductItem, b: ManualConductItem) => a.full_name.localeCompare(b.full_name, "fr", { numeric: true, sensitivity: "base" }));
+      // Même ordre que les résultats et les exports : nom, puis prénoms.
+      const rows: ManualConductItem[] = data.items || [];
       setItems(rows); setValues(Object.fromEntries(rows.map(item => [item.student_id, initialValue(item)])));
       setSanctions(Object.fromEntries(rows.map(item => [item.student_id, initialSanctions(item)])));
       setRules(data.assiduite_rules || DEFAULT_ASSIDUITY_RULES);
