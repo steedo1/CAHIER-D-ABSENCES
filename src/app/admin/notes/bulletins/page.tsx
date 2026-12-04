@@ -177,7 +177,6 @@ type BulletinItemBase = {
   // ✅ QR PNG généré côté serveur (PRIORITAIRE pour l’affichage)
   qr_png?: string | null;
 
-  official_track_code?: string | null;
   per_subject: PerSubjectAvg[];
   per_group: PerGroupAvg[];
   general_avg: number | null;
@@ -1957,7 +1956,7 @@ function StudentBulletinCard({
             </div>
             <div>
               <span className="font-semibold">Classe : </span>
-              <span>{classInfo.label}{item.official_track_code === "1ereA1" || item.official_track_code === "tleA1" ? " (A1)" : item.official_track_code === "1ereA2" || item.official_track_code === "tleA2" ? " (A2)" : ""}</span>
+              <span>{classInfo.label}</span>
             </div>
             <div>
               <span className="font-semibold">Effectif : </span>
