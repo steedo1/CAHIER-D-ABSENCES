@@ -2277,9 +2277,9 @@ export async function GET(req: NextRequest) {
     if (conduct || componentOnly || subjectGradePolicyBySubject.get(base.subject_id)?.includeInConductAverage) return base;
     return {
       ...base,
-      // Même secours que le bulletin existant pour les matières sans coefficient.
+      // Seul le coefficient est modifié ; la liste des matières et les règles
+      // d'inclusion restent strictement celles du bulletin existant.
       coeff_bulletin: row ? cleanCoeff(row.coeff) : 1,
-      include_in_average: shouldIncludeSubjectInGeneralAverage(base.subject_id, row ? row.include_in_average !== false : true),
     };
   };
 
