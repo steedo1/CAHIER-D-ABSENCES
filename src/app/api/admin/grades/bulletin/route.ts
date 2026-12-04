@@ -2078,6 +2078,7 @@ export async function GET(req: NextRequest) {
         stu.full_name || [stu.last_name, stu.first_name].filter(Boolean).join(" ") || "Élève";
       return {
         student_id: cs.student_id,
+        official_track_code: mixedSeriesTracks ? studentTrackById.get(cs.student_id) ?? null : null,
         full_name: fullName,
         matricule: stu.matricule || null,
         photo_url: stu.photo_url || null,
@@ -3170,6 +3171,7 @@ export async function GET(req: NextRequest) {
 
     return {
       student_id: cs.student_id,
+      official_track_code: mixedSeriesTracks ? studentTrackById.get(cs.student_id) ?? null : null,
       full_name: fullName,
       matricule: stu.matricule || null,
 
