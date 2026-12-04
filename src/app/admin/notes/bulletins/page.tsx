@@ -88,7 +88,6 @@ type BulletinGroup = {
 type PerSubjectAvg = {
   subject_id: string;
   coeff_bulletin?: number;
-  include_in_average?: boolean;
   avg20: number | null;
   subject_rank?: number | null;
   teacher_id?: string | null;
@@ -1422,7 +1421,6 @@ function StudentBulletinCard({
       return {
         ...subject,
         coeff_bulletin: cell?.coeff_bulletin ?? subject.coeff_bulletin,
-        include_in_average: cell?.include_in_average ?? subject.include_in_average,
       };
     });
     if (conductSubject) return [...individual, conductSubject];
