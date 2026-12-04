@@ -1696,7 +1696,18 @@ export async function GET(req: NextRequest) {
 
   const classStudents = Array.from(classStudentMap.values());
   const studentIds = classStudents.map((cs) => cs.student_id);
-  const studentTrackById = new Map(classStudents.map((cs) => [cs.student_id, normalizeCoeffLevelKey(cs.official_track_code) ?? normalizeCoeffLevelKey(classRow.official_track_code)]));
+  const classTrack = normalizeCoeffLevelKey(classRow.official_track_code);
+  // Correctif limité aux divisions A1/A2 du même niveau.
+  // Toutes les autres classes conservent exactement leur barème actuel.
+  const mixedSeriesTracks = classTrack === "1ereA1" || classTrack === "1ereA2"
+    ? new Set(["1ereA1", "1ereA2"])
+    : classTrack === "tleA1" || classTrack === "tleA2"
+      ? new Set(["tleA1", "tleA2"])
+      : null;
+  const studentTrackById = new Map(classStudents.map((cs) => {
+    const track = normalizeCoeffLevelKey(cs.official_track_code);
+    return [cs.student_id, track && mixedSeriesTracks?.has(track) ? track : classTrack] as const;
+  }));
 
   const bulletinAcademicYear =
     periodMeta.academic_year ?? classRow.academic_year ?? academicYearForPeriods ?? null;
@@ -2262,18 +2273,19 @@ export async function GET(req: NextRequest) {
     const meta = subjectById.get(base.subject_id);
     const componentOnly = isCSCA && isCSCALatinOrReligionSubjectMeta(meta);
     const conduct = isConductSubjectId(base.subject_id);
+    // La conduite et ses composantes conservent le comportement existant.
+    if (conduct || componentOnly || subjectGradePolicyBySubject.get(base.subject_id)?.includeInConductAverage) return base;
     return {
       ...base,
       // Même secours que le bulletin existant pour les matières sans coefficient.
-      coeff_bulletin: conduct ? 1 : row ? cleanCoeff(row.coeff) : 1,
-      include_in_average: conduct ? true : componentOnly ? false :
-        shouldIncludeSubjectInGeneralAverage(base.subject_id, row ? row.include_in_average !== false : true),
+      coeff_bulletin: row ? cleanCoeff(row.coeff) : 1,
+      include_in_average: shouldIncludeSubjectInGeneralAverage(base.subject_id, row ? row.include_in_average !== false : true),
     };
   };
 
   // Bloquer un bulletin si une série individuelle ne possède aucun barème configuré.
   for (const track of new Set(studentTrackById.values())) {
-    if (!track || !STRICT_OFFICIAL_COEFF_LEVELS.has(track)) continue;
+    if (!track || track === officialCoeffLevel || !mixedSeriesTracks?.has(track)) continue;
     if (!(coeffAllData || []).some((row: SubjectCoeffRow) => normalizeStoredLevel(row.level) === track)) {
       return NextResponse.json({ ok: false, error: "MISSING_OFFICIAL_TRACK_COEFFS",
         message: "Les coefficients de la série individuelle ne sont pas configurés.",
@@ -3024,8 +3036,6 @@ export async function GET(req: NextRequest) {
 
         for (const it of g.items) {
           const sid = it.subject_id;
-          // Latin et Religion ne doivent pas être comptés une deuxième fois dans les bilans CSCA.
-          if (isCSCA && isCSCALatinOrReligionSubjectMeta(subjectById.get(sid))) continue;
 
           const ps = (per_subject as any[]).find((x) => x.subject_id === sid);
           const subAvg = ps?.avg20 ?? null;
