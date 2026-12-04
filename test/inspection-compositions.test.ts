@@ -11,15 +11,15 @@ test("fiche vierge nominative sans note ni résultat",()=>{
   assert.match(html,/10\/12\/2026/);
   assert.match(html,/<td>123<\/td>/);
   assert.doesNotMatch(html,/<td>25<\/td>/);
-  assert.doesNotMatch(html,/Moyenne sur 20/);
+  assert.doesNotMatch(html,/Moyenne sur 10/);
 });
 test("fiche publiée : total des points et moyenne pondérée par les barèmes",()=>{
-  const html=buildInspectionCompositionHtml(school,report,"1","DIMBOKRO",true,10);
-  assert.match(html,/<td>25<\/td><td>30<\/td><td>10<\/td><td>20<\/td><td>85<\/td><td>10<\/td>/);
+  const html=buildInspectionCompositionHtml(school,report,"1","DIMBOKRO",true,5);
+  assert.match(html,/<td>25<\/td><td>30<\/td><td>10<\/td><td>20<\/td><td>85<\/td><td>5<\/td>/);
   assert.match(html,/100 %/);
 });
 test("notes incomplètes : pas de moyenne, d’absence ou d’admission déduite",()=>{
-  const html=buildInspectionCompositionHtml(school,{...report,rows:[{...row,marks:[null,...row.marks.slice(1)]}]},"1","DIMBOKRO",true,10);
+  const html=buildInspectionCompositionHtml(school,{...report,rows:[{...row,marks:[null,...row.marks.slice(1)]}]},"1","DIMBOKRO",true,5);
   assert.match(html,/Une note manquante n’est pas une absence/);
   assert.doesNotMatch(html,/100 %/);
   assert.doesNotMatch(html,/<td>85<\/td>/);
