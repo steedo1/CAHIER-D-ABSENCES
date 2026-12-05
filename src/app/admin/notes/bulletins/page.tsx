@@ -87,6 +87,7 @@ type BulletinGroup = {
 
 type PerSubjectAvg = {
   subject_id: string;
+  coeff_bulletin?: number;
   avg20: number | null;
   subject_rank?: number | null;
   teacher_id?: string | null;
@@ -147,6 +148,7 @@ type BulletinAnnualCoverage = {
 
 type BulletinItemBase = {
   student_id: string;
+  official_track_code?: string | null;
   full_name: string;
   matricule: string | null;
 
@@ -1414,9 +1416,17 @@ function StudentBulletinCard({
   }, [item.per_group]);
 
   const allSubjects = useMemo(() => {
-    if (conductSubject) return [...subjects, conductSubject];
-    return [...subjects];
-  }, [subjects, conductSubject]);
+    const individualById = new Map((item.per_subject ?? []).map((cell) => [cell.subject_id, cell]));
+    const individual = subjects.map((subject) => {
+      const cell = individualById.get(subject.subject_id);
+      return {
+        ...subject,
+        coeff_bulletin: cell?.coeff_bulletin ?? subject.coeff_bulletin,
+      };
+    });
+    if (conductSubject) return [...individual, conductSubject];
+    return individual;
+  }, [subjects, conductSubject, item.per_subject]);
 
   const subjectsForTable = useMemo(() => {
     return allSubjects.filter((s) => {
@@ -1946,6 +1956,12 @@ function StudentBulletinCard({
             <div>
               <span className="font-semibold">Classe : </span>
               <span>{classInfo.label}</span>
+              {(item.official_track_code === "1ereA1" || item.official_track_code === "tleA1" ||
+                item.official_track_code === "1ereA2" || item.official_track_code === "tleA2") && (
+                <span> — <span className="font-semibold">Série : </span>{
+                  item.official_track_code === "1ereA1" || item.official_track_code === "tleA1" ? "A1" : "A2"
+                }</span>
+              )}
             </div>
             <div>
               <span className="font-semibold">Effectif : </span>

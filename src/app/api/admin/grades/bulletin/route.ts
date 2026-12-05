@@ -71,6 +71,7 @@ type AdjustmentBonusMaps = {
 
 type ClassStudentRow = {
   student_id: string;
+  official_track_code?: string | null;
   students?:
     | {
         full_name?: string | null;
@@ -1646,6 +1647,7 @@ export async function GET(req: NextRequest) {
       student_id,
       start_date,
       end_date,
+      official_track_code,
       students(
         matricule,
         first_name,
@@ -1694,6 +1696,18 @@ export async function GET(req: NextRequest) {
 
   const classStudents = Array.from(classStudentMap.values());
   const studentIds = classStudents.map((cs) => cs.student_id);
+  const classTrack = normalizeCoeffLevelKey(classRow.official_track_code);
+  // Correctif limité aux divisions A1/A2 du même niveau.
+  // Toutes les autres classes conservent exactement leur barème actuel.
+  const mixedSeriesTracks = classTrack === "1ereA1" || classTrack === "1ereA2"
+    ? new Set(["1ereA1", "1ereA2"])
+    : classTrack === "tleA1" || classTrack === "tleA2"
+      ? new Set(["tleA1", "tleA2"])
+      : null;
+  const studentTrackById = new Map(classStudents.map((cs) => {
+    const track = normalizeCoeffLevelKey(cs.official_track_code);
+    return [cs.student_id, track && mixedSeriesTracks?.has(track) ? track : classTrack] as const;
+  }));
 
   const bulletinAcademicYear =
     periodMeta.academic_year ?? classRow.academic_year ?? academicYearForPeriods ?? null;
@@ -2064,6 +2078,7 @@ export async function GET(req: NextRequest) {
         stu.full_name || [stu.last_name, stu.first_name].filter(Boolean).join(" ") || "Élève";
       return {
         student_id: cs.student_id,
+        official_track_code: mixedSeriesTracks ? studentTrackById.get(cs.student_id) ?? null : null,
         full_name: fullName,
         matricule: stu.matricule || null,
         photo_url: stu.photo_url || null,
@@ -2247,6 +2262,35 @@ export async function GET(req: NextRequest) {
       s.include_in_average = true;
       const c = Number(s.coeff_bulletin ?? 0);
       if (!c || c <= 0) s.coeff_bulletin = 1;
+    }
+  }
+
+  // Le barème individuel ne modifie pas les notes ni la classe physique.
+  // Ne jamais emprunter le barème de la série A2 pour un élève A1, ou inversement.
+  const studentSubjectConfig = <T extends { subject_id: string; coeff_bulletin: number | null; include_in_average: boolean }>(studentId: string, base: T): T => {
+    const track = studentTrackById.get(studentId);
+    if (!track || !STRICT_OFFICIAL_COEFF_LEVELS.has(track) || track === officialCoeffLevel) return base;
+    const row = pickBestCoeffRow(coeffRowsBySubject.get(base.subject_id) || [], [track]);
+    const meta = subjectById.get(base.subject_id);
+    const componentOnly = isCSCA && isCSCALatinOrReligionSubjectMeta(meta);
+    const conduct = isConductSubjectId(base.subject_id);
+    // La conduite et ses composantes conservent le comportement existant.
+    if (conduct || componentOnly || subjectGradePolicyBySubject.get(base.subject_id)?.includeInConductAverage) return base;
+    return {
+      ...base,
+      // Seul le coefficient est modifié ; la liste des matières et les règles
+      // d'inclusion restent strictement celles du bulletin existant.
+      coeff_bulletin: row ? cleanCoeff(row.coeff) : 1,
+    };
+  };
+
+  // Bloquer un bulletin si une série individuelle ne possède aucun barème configuré.
+  for (const track of new Set(studentTrackById.values())) {
+    if (!track || track === officialCoeffLevel || !mixedSeriesTracks?.has(track)) continue;
+    if (!(coeffAllData || []).some((row: SubjectCoeffRow) => normalizeStoredLevel(row.level) === track)) {
+      return NextResponse.json({ ok: false, error: "MISSING_OFFICIAL_TRACK_COEFFS",
+        message: "Les coefficients de la série individuelle ne sont pas configurés.",
+        official_track_code: track, class_label: classRow.label || classRow.code || null }, { status: 409 });
     }
   }
 
@@ -2896,7 +2940,8 @@ export async function GET(req: NextRequest) {
           });
 
     // matière: ✅ si elle a des composants, on recalcule avg depuis les sous-matières
-    const per_subject = subjectsForReport.map((s) => {
+    const individualSubjects = subjectsForReport.map((s) => studentSubjectConfig(cs.student_id, s));
+    const per_subject = individualSubjects.map((s) => {
       const comps = compsBySubject.get(s.subject_id) || [];
 
       let avg20: number | null = null;
@@ -2949,6 +2994,7 @@ export async function GET(req: NextRequest) {
       return {
         subject_id: s.subject_id,
         avg20,
+        coeff_bulletin: s.coeff_bulletin,
 
         // ✅ Bonus matière appliqué au bulletin sans casser l'ancien front.
         // avg20 = moyenne finale matière ; avg20_before_bonus garde la trace brute.
@@ -2980,7 +3026,7 @@ export async function GET(req: NextRequest) {
 
     if (hasGroupConfig) {
       const coeffBulletinBySubject = new Map<string, number>();
-      subjectsForReport.forEach((s) =>
+      individualSubjects.forEach((s) =>
         coeffBulletinBySubject.set(s.subject_id, Number(s.coeff_bulletin ?? 1))
       );
 
@@ -3030,7 +3076,7 @@ export async function GET(req: NextRequest) {
       let conductAlreadyCounted = false;
       let hasAcademicContribution = false;
 
-      for (const s of subjectsForReport) {
+      for (const s of individualSubjects) {
         if (s.include_in_average === false) continue;
         const coeffSub = Number(s.coeff_bulletin ?? 0);
         if (!coeffSub || coeffSub <= 0) continue;
@@ -3082,7 +3128,7 @@ export async function GET(req: NextRequest) {
       general_avg = adjustedGeneral === null ? null : cleanNumber(adjustedGeneral, 4);
     }
 
-    const expectedAverageSubjects = subjectsForReport.filter((s) => {
+    const expectedAverageSubjects = individualSubjects.filter((s) => {
       if (s.include_in_average === false) return false;
       const coeffSub = Number(s.coeff_bulletin ?? 0);
       if (!coeffSub || coeffSub <= 0) return false;
@@ -3125,6 +3171,7 @@ export async function GET(req: NextRequest) {
 
     return {
       student_id: cs.student_id,
+      official_track_code: mixedSeriesTracks ? studentTrackById.get(cs.student_id) ?? null : null,
       full_name: fullName,
       matricule: stu.matricule || null,
 
@@ -3481,7 +3528,8 @@ export async function GET(req: NextRequest) {
         let conductAlreadyCounted = false;
         let hasAcademicContribution = false;
 
-        for (const s of subjectsList) {
+        for (const baseSubject of subjectsList) {
+          const s = studentSubjectConfig(sid, baseSubject);
           if (s.include_in_average === false) continue;
           const coeffSub = Number(s.coeff_bulletin ?? 0);
           if (!coeffSub || coeffSub <= 0) continue;
