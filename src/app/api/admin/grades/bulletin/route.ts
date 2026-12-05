@@ -2216,6 +2216,15 @@ async function loadBulletin(
   const clamp20 = (n: number) => Math.max(0, Math.min(20, n));
 
   const currentDisciplineByStudent = new Map<string, number>();
+  // One authoritative snapshot for the same class, period and calculation.
+  // Do not make printed grades depend on a second browser request.
+  const currentConductDetailsByStudent = new Map<string, {
+    student_id: string; total: number; discipline_final_avg20: number | null;
+    breakdown: { assiduite: number; tenue: number; moralite: number; discipline: number };
+    full_name: string; appreciation: string; conduct_teacher_name: string | null;
+    bulletin_absences?: number; absence_count?: number; justified_absences?: number;
+    tardy_count?: number; is_direct_conduct?: boolean;
+  }>();
   async function fetchConductAverageMap(
     from: string,
     to: string,
@@ -2268,7 +2277,19 @@ async function loadBulletin(
         if (!Number.isFinite(total)) continue;
 
         out.set(sid, clamp20(total));
-        if (isCSCA && from === dateFrom && to === dateTo && typeof it.discipline_final_avg20 === "number" && Number.isFinite(it.discipline_final_avg20)) currentDisciplineByStudent.set(sid, clamp20(it.discipline_final_avg20));
+        if (isCSCA && from === dateFrom && to === dateTo) {
+          const discipline = typeof it.discipline_final_avg20 === "number" && Number.isFinite(it.discipline_final_avg20)
+            ? clamp20(it.discipline_final_avg20) : null;
+          if (discipline !== null) currentDisciplineByStudent.set(sid, discipline);
+          if (!exportLight) currentConductDetailsByStudent.set(sid, {
+            student_id: sid, total: clamp20(total), discipline_final_avg20: discipline,
+            full_name: String(it.full_name || ""), appreciation: String(it.appreciation || ""),
+            breakdown: it.breakdown, conduct_teacher_name: it.conduct_teacher_name ?? null,
+            bulletin_absences: it.bulletin_absences, absence_count: it.absence_count,
+            justified_absences: it.justified_absences, tardy_count: it.tardy_count,
+            is_direct_conduct: it.is_direct_conduct,
+          });
+        }
       }
     } catch {
       // ne casse jamais le bulletin si la conduite échoue
@@ -3759,6 +3780,7 @@ async function loadBulletin(
       per_group,
       general_avg,
       discipline_avg: isCSCA ? (currentDisciplineByStudent.get(cs.student_id) ?? null) : null,
+      ...(isCSCA && !exportLight ? { conduct_details: currentConductDetailsByStudent.get(cs.student_id) ?? null } : {}),
       conduct_avg:
         conductAvgByStudent && conductAvgByStudent.get(cs.student_id) != null
           ? cleanNumber(conductAvgByStudent.get(cs.student_id), 4)

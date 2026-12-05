@@ -212,6 +212,9 @@ type EndOfYearDecisionView = {
 type BulletinItemBase = {
   student_id: string;
   official_track_code?: string | null;
+  conduct_avg?: number | null;
+  discipline_avg?: number | null;
+  conduct_details?: ConductItem | null;
   full_name: string;
   matricule: string | null;
   rank?: number | null;
@@ -1566,7 +1569,9 @@ function StudentBulletinCard({
   const rawConductTotal = historicalConductAverage !== undefined
     ? (typeof historicalConductAverage === "number" && Number.isFinite(historicalConductAverage)
         ? historicalConductAverage : null)
-    : conduct && typeof conduct.total === "number" ? conduct.total : null;
+    : isCscaInstitution(institution) && item.conduct_avg !== undefined
+      ? item.conduct_avg
+      : conduct && typeof conduct.total === "number" ? conduct.total : null;
   const conductNoteOn20 = clampTo20(rawConductTotal);
 
   // ✅ ANNUEL (affiché seulement si l’API le remplit = dernière période)
@@ -1881,7 +1886,7 @@ function StudentBulletinCard({
   // Source officielle (sanctions et éventuelle correction manuelle incluses),
   // jamais la seule rubrique "discipline" du détail des quatre rubriques.
   const cscaDisciplineAverage = isCscaSchool
-    ? clampTo20(conduct?.discipline_final_avg20)
+    ? clampTo20(item.discipline_avg !== undefined ? item.discipline_avg : conduct?.discipline_final_avg20)
     : null;
 
 
@@ -2463,9 +2468,9 @@ function StudentBulletinCard({
                 <td className="bdr p-0 align-middle sig-cell" />
               </tr>
               {cscaConductSubjects.length
-                ? cscaConductSubjects.map(s => renderSubjectBlock({ ...s, subject_name: "Conduite finale" }))
+                ? cscaConductSubjects.map(s => renderSubjectBlock({ ...s, subject_name: "Conduite" }))
                 : <tr>
-                    <td className="bdr px-1 py-[1px]">Conduite finale</td>
+                    <td className="bdr px-1 py-[1px]">Conduite</td>
                     <td className="bdr px-1 py-[1px] text-center">NC</td>
                     <td className="bdr px-1 py-[1px] text-center">—</td>
                     <td className="bdr px-1 py-[1px] text-center">—</td>
@@ -3309,13 +3314,23 @@ function BulletinsPageContent() {
 
   const conductByStudentId = useMemo(() => {
     const map = new Map<string, ConductItem>();
-    if (!conductSummary || !Array.isArray(conductSummary.items)) return map;
-    conductSummary.items.forEach((it) => map.set(it.student_id, it));
+    if (Array.isArray(conductSummary?.items)) conductSummary.items.forEach((it) => map.set(it.student_id, it));
+    for (const item of bulletinRaw?.items ?? []) {
+      if (item.conduct_details) map.set(item.student_id, item.conduct_details);
+    }
     return map;
-  }, [conductSummary]);
+  }, [conductSummary, bulletinRaw]);
 
   const conductRankByStudentId = useMemo(() => {
     const map = new Map<string, number>();
+    const official = (bulletinRaw?.items ?? []).filter(it => it.conduct_details && typeof it.conduct_avg === "number" && Number.isFinite(it.conduct_avg));
+    if (official.length) {
+      const ordered = [...official].sort((a,b) => Number(b.conduct_avg) - Number(a.conduct_avg));
+      let last: number | undefined;
+      let rank = 0;
+      ordered.forEach((it, i) => { const value = Number(it.conduct_avg); if (value !== last) { last = value; rank = i + 1; } map.set(it.student_id, rank); });
+      return map;
+    }
     const snapshotItems = Array.isArray(conductSummary?.items)
       ? conductSummary.items
       : [];
@@ -3357,7 +3372,7 @@ function BulletinsPageContent() {
     });
 
     return map;
-  }, [conductSummary]);
+  }, [conductSummary, bulletinRaw]);
 
   const conductRubricMax = conductSummary?.rubric_max;
   const conductTotalMax = conductSummary?.total_max;
