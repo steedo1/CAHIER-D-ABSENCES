@@ -3415,7 +3415,11 @@ async function loadBulletin(
 
   // ✅ Conduite (coef 1) : on la récupère une seule fois pour la période demandée
   let conductAvgByStudent = await pendingConductMap;
-  if (isCSCA && dateFrom && dateTo && studentIds.length && !currentDisciplineByStudent.size) return NextResponse.json({ error: "Conduite CSCA indisponible : veuillez réessayer." }, { status: 503 });
+  // A missing discipline component must not reject a valid composite conduct score.
+  if (isCSCA && dateFrom && dateTo && studentIds.length &&
+      !Array.from(conductAvgByStudent?.values() ?? []).some(v => v !== null)) {
+    return NextResponse.json({ error: "Conduite CSCA indisponible : veuillez réessayer." }, { status: 503 });
+  }
 
   // Les moyennes de conduite saisies directement sont la source officielle.
   // L'appel HTTP interne peut échouer (session/cookie sur Render) : récupérer
