@@ -60,6 +60,34 @@ for (const route of bulletinRoutes) {
     assert.equal(cells(win.document, "Religion")[3], "—");
     win.close();
   });
+  test(`${route}: CSCA conduct block stays consecutive even when components belong to distinct groups`, () => {
+    const props = bulletinProps();
+    props.institution.institution_name = "CSCA Aboisso";
+    props.conduct.discipline_final_avg20 = 0;
+    for (const name of ["Latin", "Religion"]) {
+      props.subjects.push({ subject_id: name, subject_name: name, coeff_bulletin: 1, include_in_average: false, is_conduct_component_only: true });
+      props.item.per_subject.push({ subject_id: name, avg20: 18 });
+    }
+    const group = (id, label, ids) => ({ id, code: id, label, short_label: label, is_active: true,
+      items: ids.map(subject_id => ({ subject_id, subject_coeff_override: null })) });
+    props.subjectGroups = [group("lettres","Lettres",["en","Latin","fr"]), group("autres","Autres",["Religion","edhc"])];
+    const win = new Window(); win.document.body.innerHTML = renderBulletin(route, props);
+    const labels = [...win.document.querySelectorAll(".discipline-table tbody tr")].map(r => r.cells[0]?.textContent.trim());
+    assert.deepEqual(labels.slice(-5), ["Latin","Religion","Discipline","Conduite finale","TOTAUX :"]);
+    assert.equal(cells(win.document, "Discipline")[1], "0,00");
+    assert.deepEqual(cells(win.document, "TOTAUX :").slice(2, 4), ["16", "193,00"]);
+    win.close();
+  });
+  test(`${route}: printed A1 series and individual coefficient override`, () => {
+    const props = bulletinProps();
+    props.item.official_track_code = "tleA1";
+    props.classInfo.label = "TA";
+    props.item.per_subject.find(s => s.subject_id === "ma").coeff_bulletin = 4;
+    const win = new Window(); win.document.body.innerHTML = renderBulletin(route, props);
+    assert.match(win.document.body.textContent, /Série\s*:\s*A1/);
+    assert.equal(cells(win.document, "Mathématiques")[2], "4");
+    win.close();
+  });
   test(`${route}: actual rank enrichment keeps ties, zero, NC and component ranks`, () => {
     const props = bulletinProps();
     const input = { items: [12.06, "12.06", 0, null].map((general_avg, i) => ({ ...structuredClone(props.item), student_id: `p-${i}`, general_avg })) };
