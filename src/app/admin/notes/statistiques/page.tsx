@@ -125,6 +125,7 @@ type RegisterResponse = {
   official_averages?: Record<string, number | null>;
   official_average_status?: string;
   can_publish?: boolean;
+  can_republish?: boolean;
 };
 
 type RegisterOverviewItem = {
@@ -211,8 +212,13 @@ function isPublished(ev: RegisterEvaluation) {
   return ev.is_published || String(ev.publication_status || "").toLowerCase() === "published";
 }
 
+function needsRepublication(ev: RegisterEvaluation) {
+  return isPublished(ev) && ev.publication_status === "changes_requested";
+}
+
 function evaluationStatus(ev: RegisterEvaluation) {
   const status = String(ev.publication_status || "").toLowerCase();
+  if (needsRepublication(ev)) return { label: "Correction à republier", className: "bg-amber-50 text-amber-800" };
   if (isPublished(ev)) {
     return { label: "Publiée", className: "bg-emerald-50 text-emerald-700" };
   }
@@ -411,6 +417,8 @@ export default function AdminGradeRegisterPage() {
     [teacherOptions, selectedTeacherId],
   );
 
+  const assignedTeacherIds = Array.from(new Set(affectations.filter(item => String(item.subject?.id || "") === selectedSubjectId).map(item => String(item.teacher?.id || "")).filter(Boolean)));
+  const creationTeacherId = selectedTeacherId === "__all__" ? (assignedTeacherIds.length === 1 ? assignedTeacherIds[0] : "") : selectedTeacherId;
   const evaluations = register?.evaluations || [];
   const publishedCount = evaluations.filter(isPublished).length;
   const visibleEvaluations = evaluations.filter((evaluation) =>
@@ -426,7 +434,7 @@ export default function AdminGradeRegisterPage() {
     return map;
   }, [register?.scores]);
   const publishableEvaluations = visibleEvaluations.filter(ev =>
-    !isPublished(ev) && !ev.is_locked && ["draft", "submitted", "changes_requested"].includes(String(ev.publication_status || "draft").toLowerCase()) && (savedScoreCounts.get(ev.id) || 0) > 0);
+    (!isPublished(ev) ? register?.can_publish : needsRepublication(ev) && register?.can_republish) && !ev.is_locked && ["draft", "submitted", "changes_requested"].includes(String(ev.publication_status || "draft").toLowerCase()) && (savedScoreCounts.get(ev.id) || 0) > 0);
   const originalScoreMap = useMemo(() => {
     const map = new Map<string, number | null>();
     for (const item of register?.scores || []) {
@@ -820,7 +828,7 @@ export default function AdminGradeRegisterPage() {
         }
       }
 
-      setMessage("Notes enregistrées.");
+      setMessage(entries.some(([id]) => evaluations.some(ev => ev.id === id && isPublished(ev))) ? "Corrections enregistrées. Republiez pour actualiser les notes officielles." : "Notes enregistrées.");
       await loadRegister(false);
     } catch (reason: any) {
       setError(reason?.message || "Échec de l’enregistrement des notes.");
@@ -864,7 +872,7 @@ export default function AdminGradeRegisterPage() {
 
   async function createEvaluation() {
     if (publishingRef.current) return;
-    if (!selectedClassId || (!primaryRegister && !selectedPeriodId) || !selectedSubjectId || !selectedTeacherId || selectedTeacherId === "__all__") {
+    if (!selectedClassId || (!primaryRegister && !selectedPeriodId) || !selectedSubjectId || !creationTeacherId) {
       setError("Complétez d’abord les sélections du registre.");
       return;
     }
@@ -881,7 +889,7 @@ export default function AdminGradeRegisterPage() {
           class_id: selectedClassId,
           grading_period_id: primaryRegister ? null : selectedPeriodId,
           subject_id: selectedSubjectId,
-          teacher_id: selectedTeacherId,
+          teacher_id: creationTeacherId,
           eval_date: newEvaluation.eval_date,
           eval_kind: newEvaluation.eval_kind,
           scale: Number(newEvaluation.scale),
@@ -906,7 +914,7 @@ export default function AdminGradeRegisterPage() {
   }
 
   async function publishEvaluations(ids: string[]) {
-    if (publishingRef.current || saving || creatingEvaluation || registerLoading || dirtyCount || !register?.can_publish || !ids.length) return;
+    if (publishingRef.current || saving || creatingEvaluation || registerLoading || dirtyCount || !(register?.can_publish || register?.can_republish) || !ids.length) return;
     const selected = publishableEvaluations.filter(ev => ids.includes(ev.id));
     if (selected.length !== ids.length) return;
     const details = selected.map(ev => (ev.column_label || "Note") + " · " + (savedScoreCounts.get(ev.id) || 0) + " notes").join("\n");
@@ -1046,7 +1054,7 @@ export default function AdminGradeRegisterPage() {
                 <RefreshCw className={`h-4 w-4 ${registerLoading ? "animate-spin" : ""}`} />
                 Actualiser
               </Button>
-              <Button type="button" tone="secondary" onClick={openNewEvaluation} disabled={!ready || selectedTeacherId === "__all__" || publishing}>
+              <Button type="button" tone="secondary" onClick={openNewEvaluation} disabled={!ready || !creationTeacherId || publishing}>
                 <Plus className="h-4 w-4" />
                 Ajouter une note
               </Button>
@@ -1370,12 +1378,12 @@ export default function AdminGradeRegisterPage() {
             </div>
           </div>
 
-          {!overviewMode && register?.can_publish && !registerLoading && (
+          {!overviewMode && (register?.can_publish || register?.can_republish) && !registerLoading && (
             <div className="border-b border-slate-200 bg-emerald-50/40 px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">Publication officielle des notes</h3>
-                  <p className="text-xs text-slate-600">Publiez une évaluation ou toutes les évaluations non publiées de la sélection.</p>
+                  <p className="text-xs text-slate-600">Publiez les nouvelles évaluations ou republiez les corrections enregistrées. Les bulletins conservent la version officielle jusqu’à la republication.</p>
                 </div>
                 <Button type="button" onClick={() => void publishEvaluations(publishableEvaluations.map(ev => ev.id))}
                   disabled={publishing || saving || creatingEvaluation || dirtyCount > 0 || !publishableEvaluations.length}>
@@ -1385,7 +1393,7 @@ export default function AdminGradeRegisterPage() {
               </div>
               {dirtyCount > 0 && <p className="mt-2 text-xs text-amber-800">Enregistrez les modifications avant de publier.</p>}
               <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {visibleEvaluations.filter(ev => !isPublished(ev)).map(ev => (
+                {visibleEvaluations.filter(ev => (!isPublished(ev) && register?.can_publish) || needsRepublication(ev)).map(ev => (
                   <div key={ev.id} className="flex items-center justify-between gap-2 rounded-lg border bg-white p-2 text-xs">
                     <div className="min-w-0">
                       <div className="font-semibold">{ev.column_label || "Note"} · /{ev.scale}</div>
@@ -1394,7 +1402,7 @@ export default function AdminGradeRegisterPage() {
                     </div>
                     <button type="button" className="rounded-lg border border-emerald-300 px-3 py-2 font-semibold text-emerald-800 disabled:opacity-40"
                       disabled={publishing || saving || creatingEvaluation || dirtyCount > 0 || !publishableEvaluations.some(row => row.id === ev.id)}
-                      onClick={() => void publishEvaluations([ev.id])}>Publier</button>
+                      onClick={() => void publishEvaluations([ev.id])}>{needsRepublication(ev) ? "Republier" : "Publier"}</button>
                   </div>
                 ))}
               </div>
@@ -1408,13 +1416,13 @@ export default function AdminGradeRegisterPage() {
                 {missingRegisterComponents().map(component => (
                   <div key={component.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
                     <span className="font-medium text-slate-700">{component.label || component.short_label || "Rubrique"}</span>
-                    <Button type="button" tone="ghost" onClick={() => openNewEvaluationForComponent(component.id)} disabled={selectedTeacherId === "__all__" || creatingEvaluation || publishing || saving}>
+                    <Button type="button" tone="ghost" onClick={() => openNewEvaluationForComponent(component.id)} disabled={!creationTeacherId || creatingEvaluation || publishing || saving}>
                       <Plus className="h-4 w-4" /> Créer une colonne
                     </Button>
                   </div>
                 ))}
               </div>
-              {selectedTeacherId === "__all__" && <p className="mt-2 text-xs text-slate-500">Sélectionnez un enseignant pour ajouter une évaluation.</p>}
+              {!creationTeacherId && <p className="mt-2 text-xs text-slate-500">Sélectionnez un enseignant pour ajouter une évaluation.</p>}
             </div>
           )}
           {registerLoading ? (
@@ -1483,7 +1491,7 @@ export default function AdminGradeRegisterPage() {
                   Choisissez un enseignant pour ajouter une colonne de notes.
                 </p>
               </div>
-              <Button type="button" onClick={openNewEvaluation} disabled={selectedTeacherId === "__all__"}>
+              <Button type="button" onClick={openNewEvaluation} disabled={!creationTeacherId}>
                 <Plus className="h-4 w-4" />
                 Ajouter une note
               </Button>
@@ -1659,7 +1667,7 @@ export default function AdminGradeRegisterPage() {
         </section>
 
         <p className="px-1 text-xs leading-5 text-slate-400">
-          Les colonnes publiées, soumises ou verrouillées restent consultables mais ne sont pas modifiables depuis ce registre.
+          Les administrateurs peuvent corriger les notes publiées ou soumises, même après la clôture. Republiez les corrections pour actualiser les notes officielles. Les verrous explicites restent actifs.
         </p>
         </>}
       </div>
