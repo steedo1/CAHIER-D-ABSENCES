@@ -123,6 +123,7 @@ type BulletinGroup = {
 
 type PerSubjectAvg = {
   subject_id: string;
+  coeff_bulletin?: number;
   avg20: number | null;
   subject_rank?: number | null;
   teacher_id?: string | null;
@@ -210,6 +211,7 @@ type EndOfYearDecisionView = {
 
 type BulletinItemBase = {
   student_id: string;
+  official_track_code?: string | null;
   full_name: string;
   matricule: string | null;
   rank?: number | null;
@@ -392,6 +394,7 @@ type ConductItem = {
     discipline: number;
   };
   total: number;
+  discipline_final_avg20?: number | null;
   conduct_label?: string | null;
   conduct_teacher_id?: string | null;
   conduct_teacher_name?: string | null;
@@ -1687,12 +1690,17 @@ function StudentBulletinCard({
   }, [item.per_group]);
 
   const allSubjects = useMemo(() => {
+    const individualById = new Map((item.per_subject ?? []).map((cell) => [cell.subject_id, cell]));
+    const individual = subjects.map((subject) => {
+      const cell = individualById.get(subject.subject_id);
+      return { ...subject, coeff_bulletin: cell?.coeff_bulletin ?? subject.coeff_bulletin };
+    });
     if (conductSubject) return [
-      ...subjects.filter((s) => s.subject_id !== conductSubject.subject_id),
+      ...individual.filter((s) => s.subject_id !== conductSubject.subject_id),
       conductSubject,
     ];
-    return [...subjects];
-  }, [subjects, conductSubject]);
+    return individual;
+  }, [subjects, conductSubject, item.per_subject]);
 
   const subjectsForTable = useMemo(() => {
     return allSubjects.filter((s) => {
@@ -1859,6 +1867,24 @@ function StudentBulletinCard({
 
   const isCscaSchool = isCscaInstitution(institution);
 
+  // Présentation CSCA uniquement : les lignes sources restent dans leurs
+  // groupes de calcul, mais sont imprimées ensemble juste avant les totaux.
+  const cscaLatinSubjects = isCscaSchool ? subjectsForTable.filter(s =>
+    normalizeSubjectLabelForConduct(s.subject_name).includes("latin")) : [];
+  const cscaReligionSubjects = isCscaSchool ? subjectsForTable.filter(s => {
+    const label = normalizeSubjectLabelForConduct(s.subject_name);
+    return label.includes("religion") || label.includes("religieux") || label === "reg" || label === "rel";
+  }) : [];
+  const cscaConductSubjects = isCscaSchool ? subjectsForTable.filter(s =>
+    isConductDisplaySubject(s, conductDisplayLabel)) : [];
+  const cscaBlockIds = new Set([...cscaLatinSubjects, ...cscaReligionSubjects, ...cscaConductSubjects].map(s => s.subject_id));
+  // Source officielle (sanctions et éventuelle correction manuelle incluses),
+  // jamais la seule rubrique "discipline" du détail des quatre rubriques.
+  const cscaDisciplineAverage = isCscaSchool
+    ? clampTo20(conduct?.discipline_final_avg20)
+    : null;
+
+
   const mentions = generalAvgHasValue
     ? computeCouncilMentions(item.general_avg, conductNoteOn20, isCscaSchool)
     : computeCouncilMentions(null, conductNoteOn20, isCscaSchool);
@@ -1957,7 +1983,7 @@ function StudentBulletinCard({
     }
 
     const totalsRow = 1;
-    return subjectRows + groupTotalRows + totalsRow;
+    return subjectRows + groupTotalRows + totalsRow + (isCscaSchool ? 1 + (cscaConductSubjects.length ? 0 : 1) : 0);
   }, [
     subjectsForTable,
     subjectCompsBySubject,
@@ -1965,6 +1991,8 @@ function StudentBulletinCard({
     subjectsById,
     conductSubject,
     conductNoteOn20,
+    isCscaSchool,
+    cscaConductSubjects.length,
   ]);
 
   const sigBoxHeightPx = useMemo(() => {
@@ -2261,6 +2289,12 @@ function StudentBulletinCard({
             <div>
               <span className="font-semibold">Classe : </span>
               <span>{classInfo.label}</span>
+              {(item.official_track_code === "1ereA1" || item.official_track_code === "tleA1" ||
+                item.official_track_code === "1ereA2" || item.official_track_code === "tleA2") && (
+                <span> — <span className="font-semibold">Série : </span>{
+                  item.official_track_code === "1ereA1" || item.official_track_code === "tleA1" ? "A1" : "A2"
+                }</span>
+              )}
             </div>
             <div>
               <span className="font-semibold">Effectif : </span>
@@ -2382,7 +2416,7 @@ function StudentBulletinCard({
                 const bilanLabel = (g.label || g.code || "BILAN").toUpperCase();
 
                 return [
-                  ...groupSubjects.map((s) => renderSubjectBlock(s)),
+                  ...groupSubjects.filter(s => !cscaBlockIds.has(s.subject_id)).map((s) => renderSubjectBlock(s)),
                   <tr key={`group-${g.id}`} className="group-total-row font-bold">
                     <td className="bdr px-1 py-[1px]">{bilanLabel}</td>
                     <td className="bdr px-1 py-[1px] text-center">
@@ -2407,11 +2441,40 @@ function StudentBulletinCard({
               })}
 
               {subjectsForTable
-                .filter((s) => !groupedSubjectIds.has(s.subject_id))
+                .filter((s) => !groupedSubjectIds.has(s.subject_id) && !cscaBlockIds.has(s.subject_id))
                 .map((s) => renderSubjectBlock(s))}
             </>
           ) : (
-            subjectsForTable.map((s) => renderSubjectBlock(s))
+            subjectsForTable.filter(s => !cscaBlockIds.has(s.subject_id)).map((s) => renderSubjectBlock(s))
+          )}
+
+          {isCscaSchool && (
+            <>
+              {cscaLatinSubjects.map(s => renderSubjectBlock(s))}
+              {cscaReligionSubjects.map(s => renderSubjectBlock(s))}
+              <tr className="bg-slate-50 text-slate-700 italic">
+                <td className="bdr px-1 py-[1px] font-semibold">Discipline</td>
+                <td className="bdr px-1 py-[1px] text-center">{cscaDisciplineAverage !== null ? formatNumber(cscaDisciplineAverage) : "NC"}</td>
+                <td className="bdr px-1 py-[1px] text-center">—</td>
+                <td className="bdr px-1 py-[1px] text-center">—</td>
+                <td className="bdr px-1 py-[1px] text-center">—</td>
+                <td className="bdr px-1 py-[1px]">{cscaDisciplineAverage !== null ? computeSubjectAppreciation(cscaDisciplineAverage) : "Non classé"}</td>
+                <td className="bdr px-1 py-[1px]">{conductResponsibleName || ""}</td>
+                <td className="bdr p-0 align-middle sig-cell" />
+              </tr>
+              {cscaConductSubjects.length
+                ? cscaConductSubjects.map(s => renderSubjectBlock({ ...s, subject_name: "Conduite finale" }))
+                : <tr>
+                    <td className="bdr px-1 py-[1px]">Conduite finale</td>
+                    <td className="bdr px-1 py-[1px] text-center">NC</td>
+                    <td className="bdr px-1 py-[1px] text-center">—</td>
+                    <td className="bdr px-1 py-[1px] text-center">—</td>
+                    <td className="bdr px-1 py-[1px] text-center">NC</td>
+                    <td className="bdr px-1 py-[1px]">Non classé</td>
+                    <td className="bdr px-1 py-[1px]">{conductResponsibleName || ""}</td>
+                    <td className="bdr p-0 align-middle sig-cell" />
+                  </tr>}
+            </>
           )}
 
           <tr className="totals-row font-bold">
