@@ -147,7 +147,7 @@ test("le registre retourne les notes de travail et les notes officielles avec le
   assert.equal(response.status, 200);
   const data = await response.json();
   assert.deepEqual(data.scores.map((row) => row.score), [0, 12, 15]);
-  assert.deepEqual(data.evaluations.map((row) => row.editable), [true, false, false]);
+  assert.deepEqual(data.evaluations.map((row) => row.editable), [true, true, false]);
   assert.deepEqual(data.evaluations.map((row) => row.is_published), [false, false, true]);
   assert.equal(data.meta.published_evaluations_count, 1);
   assert.equal(data.meta.working_evaluations_count, 2);
@@ -493,8 +493,8 @@ test("la synthèse affiche uniquement les affectations actives de la classe et n
 test("publication administrative directe : une ou plusieurs évaluations, zéro valide et périmètre strict", async () => {
   const { mocks } = handlers({
     ...overviewBase,
-    grade_evaluations: [overviewEval("one"), overviewEval("two", { teacher_id: "other" }), overviewEval("old", { is_published: true, publication_status: "published" }), overviewEval("empty"), overviewEval("locked"), overviewEval("outside", { class_id: "other" })],
-    student_grades: [{ evaluation_id: "one", student_id: "student", score: 0 }, { evaluation_id: "two", student_id: "student", score: 12 }, { evaluation_id: "locked", student_id: "student", score: 9 }],
+    grade_evaluations: [overviewEval("one"), overviewEval("two", { teacher_id: "other" }), overviewEval("old", { is_published: true, publication_status: "published" }), overviewEval("correction", { is_published: true, publication_status: "changes_requested" }), overviewEval("empty"), overviewEval("locked"), overviewEval("outside", { class_id: "other" })],
+    student_grades: [{ evaluation_id: "one", student_id: "student", score: 0 }, { evaluation_id: "two", student_id: "student", score: 12 }, { evaluation_id: "locked", student_id: "student", score: 9 }, { evaluation_id: "correction", student_id: "student", score: 13 }],
     grade_evaluation_locks: [{ evaluation_id: "locked", is_locked: true }],
   });
   const calls = [];
@@ -515,6 +515,9 @@ test("publication administrative directe : une ou plusieurs évaluations, zéro 
   assert.equal(batch.already_published_count, 1);
   assert.deepEqual(calls.map(call => call.evaluationId), ["one", "one", "two"]);
   assert.ok(calls.every(call => call.actorProfileId === "admin" && call.forceNewVersion === false && call.queuePush === true));
+  const correction = await (await post(["correction"])).json();
+  assert.equal(correction.published_count, 1);
+  assert.equal(calls.at(-1).forceNewVersion, true);
 });
 
 test("un correspondant fichier ne reçoit pas le droit de publication du registre", async () => {

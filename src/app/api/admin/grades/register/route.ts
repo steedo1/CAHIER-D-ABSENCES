@@ -1,7 +1,7 @@
 import { loadClassComponentContext } from "@/lib/server/school-subject-components";
 import { isPrimaryGradeRegisterClass } from "@/lib/grades/grade-register-scope";
 import { primaryTitleScale } from "@/lib/grades/primary-storage-scale";
-import { publishEvaluationOfficially } from "@/lib/grades/publication";
+import { publishEvaluationOfficially, stagePublishedEvaluationCorrection } from "@/lib/grades/publication";
 import { requiresDirectGradePublication, usesDirectGradePublication } from "@/lib/grades/franco-arabic-publication-policy";
 import { selectProgramComponents } from "@/lib/school-subject-components";
 import { NextRequest, NextResponse } from "next/server";
@@ -320,13 +320,13 @@ async function readLocks(
   return result;
 }
 
-function isEvaluationEditable(ev: EvaluationRow, locked: boolean) {
+function isEvaluationEditable(ev: EvaluationRow, locked: boolean, adminCorrection = false) {
   const status = String(ev.publication_status || "draft").toLowerCase();
   return (
-    !locked &&
+    !locked && (adminCorrection || (
     ev.is_published !== true &&
     status !== "published" &&
-    status !== "submitted"
+    status !== "submitted"))
   );
 }
 
@@ -449,6 +449,7 @@ async function includeStudentsReferencedByScores(
 async function loadRegisterScores(
   srv: ReturnType<typeof getSupabaseServiceClient>,
   evaluations: EvaluationRow[],
+  showPendingCorrections = false,
 ) {
   const evaluationIds = uniqueStrings(evaluations.map((ev) => ev.id));
   const publishedEvaluationIds = evaluations
@@ -458,7 +459,8 @@ async function loadRegisterScores(
     })
     .map((ev) => ev.id);
   const publishedSet = new Set(publishedEvaluationIds);
-  const workingEvaluationIds = evaluationIds.filter((id) => !publishedSet.has(id));
+  const pendingIds = new Set(showPendingCorrections ? evaluations.filter(ev => ev.is_published && ev.publication_status === "changes_requested").map(ev => ev.id) : []);
+  const workingEvaluationIds = evaluationIds.filter((id) => !publishedSet.has(id) || pendingIds.has(id));
 
   const scoreMap = new Map<
     string,
@@ -480,7 +482,7 @@ async function loadRegisterScores(
     }
   }
 
-  for (const part of chunks(publishedEvaluationIds)) {
+  for (const part of chunks(publishedEvaluationIds.filter(id => !pendingIds.has(id)))) {
     for (let offset = 0; ; offset += 1000) {
       const { data: officialRows, error: officialError } = await srv
         .from("v_grade_scores_official_for_reports")
@@ -738,7 +740,7 @@ export async function GET(req: NextRequest) {
     const evaluationIds = uniqueStrings(evaluations.map((ev) => ev.id));
 
     const { scores, publishedEvaluationIds, workingEvaluationIds } =
-      await loadRegisterScores(srv, evaluations);
+      await loadRegisterScores(srv, evaluations, canPublish);
     const recoveredStudents = await includeStudentsReferencedByScores(srv, rosterMap, scores);
     const roster = Array.from(rosterMap.values()).sort((a, b) =>
       a.full_name.localeCompare(b.full_name, "fr", {
@@ -801,6 +803,7 @@ export async function GET(req: NextRequest) {
     return json({
       ok: true,
       can_publish: canPublish && Boolean(institution) && !usesDirectGradePublication(institution?.settings_json),
+      can_republish: canPublish && Boolean(institution),
       official_averages: official.averages,
       official_average_status: official.status,
       institution_name: String(institution?.name || "").trim() || null,
@@ -845,7 +848,7 @@ export async function GET(req: NextRequest) {
           ? componentLabels.get(ev.subject_component_id) || null
           : null,
         is_locked: locks.get(ev.id) === true,
-        editable: isEvaluationEditable(ev, locks.get(ev.id) === true),
+        editable: isEvaluationEditable(ev, locks.get(ev.id) === true, canPublish),
       })),
       scores,
       components,
@@ -867,7 +870,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "publish_evaluations") {
       if (!auth.ctx.canPublish) return bad("PUBLICATION_ADMIN_REQUIRED", 403);
-      if (await requiresDirectGradePublication(srv, institutionId)) return bad("DIRECT_PUBLICATION_NO_ADMIN_APPROVAL", 403);
+      const directPublication = await requiresDirectGradePublication(srv, institutionId);
 
       const classId = String(body.class_id || "").trim();
       const subjectId = String(body.subject_id || "").trim();
@@ -903,7 +906,9 @@ export async function POST(req: NextRequest) {
       if ((rows || []).length !== ids.length) return bad("EVALUATION_OUTSIDE_REGISTER_SCOPE", 403);
       const selected = (rows || []) as unknown as EvaluationRow[];
       const alreadyPublished = (ev: EvaluationRow) => ev.is_published === true || String(ev.publication_status || "").toLowerCase() === "published";
-      const pending = selected.filter(ev => !alreadyPublished(ev));
+      const needsCorrection = (ev: EvaluationRow) => alreadyPublished(ev) && ev.publication_status === "changes_requested";
+      const pending = selected.filter(ev => !alreadyPublished(ev) || needsCorrection(ev));
+      if (directPublication && pending.some(ev => !needsCorrection(ev))) return bad("DIRECT_PUBLICATION_NO_ADMIN_APPROVAL", 403);
       const pendingIds = pending.map(ev => ev.id);
       if (pendingIds.length) {
         const { data: lockRows, error: lockError } = await srv.from("grade_evaluation_locks")
@@ -914,7 +919,7 @@ export async function POST(req: NextRequest) {
       if (pending.some(ev => !["draft", "submitted", "changes_requested"].includes(String(ev.publication_status || "draft").toLowerCase()))) {
         return bad("INVALID_PUBLICATION_STATUS", 409);
       }
-      const { scores } = await loadRegisterScores(srv, pending);
+      const { scores } = await loadRegisterScores(srv, pending, true);
       const countByEvaluation = new Map<string, number>();
       for (const row of scores) {
         if (row.score !== null && Number.isFinite(row.score)) {
@@ -927,7 +932,7 @@ export async function POST(req: NextRequest) {
       const results: Array<{ evaluation_id: string; status: "published" | "already_published" | "failed"; error?: string }> = [];
       for (const id of ids) {
         const ev = selected.find(row => row.id === id)!;
-        if (alreadyPublished(ev)) {
+        if (alreadyPublished(ev) && !needsCorrection(ev)) {
           results.push({ evaluation_id: id, status: "already_published" });
           continue;
         }
@@ -935,7 +940,7 @@ export async function POST(req: NextRequest) {
           const result = await publishEvaluationOfficially({
             evaluationId: id, actorProfileId: userId,
             comment: "Publication administrative depuis le registre des notes",
-            forceNewVersion: false, queuePush: true,
+            forceNewVersion: needsCorrection(ev), queuePush: true,
           });
           if (!result.ok) {
             results.push({ evaluation_id: id, status: "failed", error: result.error });
@@ -1076,7 +1081,8 @@ export async function POST(req: NextRequest) {
       if (!classRow) return bad("FORBIDDEN", 403);
 
       const status = String(evaluation.publication_status || "draft").toLowerCase();
-      if (evaluation.is_published === true || status === "published" || status === "submitted") {
+      const published = evaluation.is_published === true || status === "published";
+      if (!auth.ctx.canPublish && (published || status === "submitted")) {
         return bad("EVALUATION_READ_ONLY", 423);
       }
 
@@ -1122,6 +1128,20 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      // Never replace an official snapshot with an unrelated or stale working copy.
+      if (published && status !== "changes_requested" && (upserts.length || deletes.length)) {
+        const [official, working] = await Promise.all([
+          srv.from("grade_published_scores").select("student_id,score").eq("evaluation_id", evaluationId).eq("is_current", true),
+          srv.from("student_grades").select("student_id,score").eq("evaluation_id", evaluationId),
+        ]);
+        if (official.error || working.error) return bad("CORRECTION_BASELINE_UNAVAILABLE", 503);
+        const signature = (rows: any[]) => JSON.stringify(rows.map(row => [String(row.student_id), row.score == null ? null : Number(row.score)]).sort((a,b) => String(a[0]).localeCompare(String(b[0]))));
+        if (!official.data?.length || signature(official.data || []) !== signature(working.data || [])) return bad("CORRECTION_BASELINE_MISMATCH", 409);
+      }
+      if (published && (upserts.length || deletes.length)) {
+        const staged = await stagePublishedEvaluationCorrection({ evaluationId, actorProfileId: userId });
+        if (!staged.ok) return bad(staged.error, staged.status);
+      }
       if (upserts.length) {
         const { error } = await srv
           .from("student_grades")
@@ -1143,6 +1163,7 @@ export async function POST(req: NextRequest) {
         evaluation_id: evaluationId,
         upserted: upserts.length,
         deleted: deletes.length,
+        correction_pending: published && Boolean(upserts.length || deletes.length),
       });
     }
 
