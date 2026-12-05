@@ -40,6 +40,7 @@ for (const route of bulletinRoutes) {
   test(`${route}: existing API conduct is displayed and counted only once; CSCA components excluded`, () => {
     const props = bulletinProps();
     props.institution.institution_name = "CSCA Aboisso";
+    props.conduct.discipline_final_avg20 = 13.5;
     props.subjects.push({ subject_id: "conduct", subject_name: "Conduite", coeff_bulletin: 1, include_in_average: true });
     props.item.per_subject.push({ subject_id: "conduct", avg20: 15 });
     for (const name of ["Latin", "Religion"]) {
@@ -48,9 +49,15 @@ for (const route of bulletinRoutes) {
     }
     const win = new Window(); win.document.body.innerHTML = renderBulletin(route, props);
     const rows = [...win.document.querySelectorAll(".discipline-table tbody tr")];
-    assert.equal(rows.filter(r => r.cells[0]?.textContent.trim() === "Conduite").length, 1);
+    const labels = rows.map(r => r.cells[0]?.textContent.trim());
+    assert.equal(labels.filter(name => name === "Conduite finale").length, 1);
+    assert.equal(labels.filter(name => name === "Conduite").length, 0);
+    assert.deepEqual(labels.slice(-5), ["Latin", "Religion", "Discipline", "Conduite finale", "TOTAUX :"]);
+    assert.deepEqual(cells(win.document, "Discipline").slice(1, 4), ["13,50", "—", "—"]);
+    assert.equal(cells(win.document, "Conduite finale")[3], "15,00");
     assert.deepEqual(cells(win.document, "TOTAUX :").slice(2, 4), ["16", "193,00"]);
     assert.equal(cells(win.document, "Latin")[3], "—");
+    assert.equal(cells(win.document, "Religion")[3], "—");
     win.close();
   });
   test(`${route}: actual rank enrichment keeps ties, zero, NC and component ranks`, () => {
