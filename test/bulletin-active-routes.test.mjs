@@ -102,6 +102,14 @@ for (const route of bulletinRoutes) {
     assert.deepEqual(cells(win.document,"Conduite").slice(1,4), ["12,00","1","12,00"]);
     const labels = [...win.document.querySelectorAll(".discipline-table tbody tr")].map(r=>r.cells[0]?.textContent.trim());
     assert.deepEqual(labels.slice(-5), ["Latin","Religion","Discipline","Conduite","TOTAUX :"]);
+    props.item.discipline_avg = null;
+    props.item.conduct_avg = 14;
+    win.document.body.innerHTML = renderBulletin(route, props);
+    assert.equal(cells(win.document,"Discipline")[1], "NC");
+    assert.deepEqual(cells(win.document,"Conduite").slice(1,4), ["14,00","1","14,00"]);
+    props.item.conduct_avg = 0;
+    win.document.body.innerHTML = renderBulletin(route, props);
+    assert.deepEqual(cells(win.document,"Conduite").slice(1,4), ["0,00","1","0,00"]);
     win.close();
   });
   test(`${route}: actual rank enrichment keeps ties, zero, NC and component ranks`, () => {
