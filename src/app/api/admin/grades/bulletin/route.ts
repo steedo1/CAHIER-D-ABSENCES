@@ -3577,10 +3577,13 @@ async function loadBulletin(
       const hasGrade = avg20 !== null && avg20 !== undefined && Number.isFinite(Number(avg20));
       const lv2 = normalizeAsciiToken(String(stu.lv2 ?? ""));
       const subjectLabel = normalizeAsciiToken(s.subject_name);
+      const subjectCode = normalizeAsciiToken(subjectById.get(s.subject_id)?.code);
+      const isGerman = ["all","allemand","allemandlv2"].includes(subjectLabel) || ["all","allemand"].includes(subjectCode);
+      const isSpanish = ["esp","espagnol","espagnollv2"].includes(subjectLabel) || ["esp","espagnol"].includes(subjectCode);
       // Explicit choices only; preserve published marks if a choice conflicts.
       const notFollowed = isCSCA && !hasGrade && (
-        ((lv2 === "all" || lv2 === "allemand") && subjectLabel === "espagnol") ||
-        ((lv2 === "esp" || lv2 === "espagnol") && subjectLabel === "allemand")
+        (["all","allemand","allemandlv2"].includes(lv2) && isSpanish) ||
+        (["esp","espagnol","espagnollv2"].includes(lv2) && isGerman)
       );
 
       return {
@@ -3744,6 +3747,7 @@ async function loadBulletin(
     }
 
     const expectedAverageSubjects = individualSubjects.filter((s) => {
+      if (per_subject.some(cell => cell.subject_id === s.subject_id && cell.not_followed)) return false;
       if (s.include_in_average === false) return false;
       const coeffSub = Number(s.coeff_bulletin ?? 0);
       if (!coeffSub || coeffSub <= 0) return false;

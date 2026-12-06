@@ -1518,13 +1518,15 @@ function StudentBulletinCard({
 
   const subjectsForTable = useMemo(() => {
     return allSubjects.filter((s) => {
+      // Explicit LV2 choice: remove the entire non-followed row, including group totals' inputs.
+      if (isCscaInstitution(institution) && item.per_subject?.some(cell => cell.subject_id === s.subject_id && cell.not_followed === true)) return false;
       // La conduite ajoutée côté front n’apparaît que si elle existe.
       if (s.subject_id === conductSubject?.subject_id) return conductNoteOn20 !== null;
       // Les autres matières viennent de l’API bulletin : elles sont déjà filtrées côté API
       // pour exclure les matières non affectées. Si elles n’ont pas de note, on affiche NC.
       return true;
     });
-  }, [allSubjects, conductSubject, conductNoteOn20]);
+  }, [allSubjects, conductSubject, conductNoteOn20, institution, item.per_subject]);
 
   const effectiveCoeffBySubjectId = useMemo(() => {
     const map = new Map<string, number>();

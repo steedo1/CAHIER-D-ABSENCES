@@ -128,13 +128,14 @@ for (const route of bulletinRoutes) {
     assert.match(win.document.body.textContent,/Effectif\s*:\s*2/);
     win.close();
   });
-  test(`${route}: non-followed subject hides coefficient, teacher and rank only at CSCA`, () => {
+  test(`${route}: non-followed LV2 row disappears entirely only at CSCA`, () => {
     const props=bulletinProps();
     props.institution.institution_name="CSCA Aboisso";
     props.subjects.push({subject_id:"de",subject_name:"Allemand",coeff_bulletin:3,include_in_average:true});
     props.item.per_subject.push({subject_id:"de",avg20:null,not_followed:true,teacher_name:"PROF TÉMOIN"});
     const win=new Window();win.document.body.innerHTML=renderBulletin(route,props);
-    assert.deepEqual(cells(win.document,"Allemand").slice(1,7),["—","—","—","—","",""]);
+    assert.equal([...win.document.querySelectorAll(".discipline-table tbody tr")].some(row=>row.cells[0]?.textContent.trim()==="Allemand"),false);
+    assert.doesNotMatch(win.document.body.textContent,/PROF TÉMOIN/);
     assert.ok(win.document.querySelector("tr.csca-conduct-row"));
     props.item.per_subject.find(s=>s.subject_id==="de").not_followed=false;
     win.document.body.innerHTML=renderBulletin(route,props);
