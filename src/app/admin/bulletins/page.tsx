@@ -3618,8 +3618,8 @@ function BulletinsPageContent() {
             ...enriched.response,
             items: [snapshotItem],
             official_snapshot_locked: true,
-            official_total_students: displayTotal,
-            official_stats_snapshot: stats,
+            official_total_students: item.series_effectif ?? displayTotal,
+            official_stats_snapshot: item.series_stats ?? stats,
           },
           institution,
           conduct_summary: conductSummary
