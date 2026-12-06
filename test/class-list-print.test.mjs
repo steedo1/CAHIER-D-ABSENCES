@@ -11,6 +11,8 @@ try { playwright = require("playwright"); }
 catch { playwright = require(join(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES, "playwright")); }
 const { PDFParse } = require("pdf-parse");
 const output = process.env.CLASS_LIST_PRINT_OUTPUT;
+function typeControl(page, mode) { return page.getByRole("radio", {name: mode, exact: true}).or(page.getByRole("button", {name: mode, exact: true})); }
+async function printMode(page, mode) { const radio = page.getByRole("radio", {name: mode, exact: true}); if (await radio.count()) { await radio.check(); await page.getByRole("button", {name:"Imprimer la liste",exact:true}).click(); } else { await page.getByRole("button", {name: mode, exact: true}).click(); } }
 test("listes provisoires et définitives : nom et titre de chaque enseignement visibles sur chaque page PDF", async () => {
   const { server, url } = await startClassListFixture();
   const browser = await playwright.chromium.launch({ headless: true,
@@ -26,11 +28,11 @@ test("listes provisoires et définitives : nom et titre de chaque enseignement v
       const title = track === "mixed" ? "Titre général configuré" : "Directeur des études";
       await page.emulateMedia({ media: "screen" });
       await page.goto(`${url}?teaching=${track}&count=31${track === "arabic" ? "" : "&primary=1&level=CM1"}`);
-      await page.getByRole("button", { name: "Liste de classe", exact: true }).waitFor();
+      await typeControl(page,"Liste de classe").waitFor();
       for (const mode of ["Liste provisoire", "Liste de classe"]) {
         await page.emulateMedia({ media: "screen" });
         const calls = await page.evaluate(() => window.__printCalls);
-        await page.getByRole("button", { name: mode, exact: true }).click();
+        await printMode(page, mode);
         await page.waitForFunction(expected => window.__printCalls === expected, calls + 1);
         await page.emulateMedia({ media: "print" });
         const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
@@ -74,11 +76,11 @@ test("Class list: four notes, readable cells, watermark and no blank pages", asy
       page.on("pageerror", error => errors.push(error.message));
       const query = new URLSearchParams(Object.entries(scenario).map(([k,v]) => [k,String(v)]));
       await page.goto(`${url}?${query}`);
-      await page.getByRole("button", { name: "Liste provisoire", exact: true }).waitFor();
+      await typeControl(page,"Liste provisoire").waitFor();
       for (const mode of ["Liste provisoire", "Liste de classe"]) {
         await page.emulateMedia({ media: "screen" });
         const calls = await page.evaluate(() => window.__printCalls);
-        await page.getByRole("button", { name: mode, exact: true }).click();
+        await printMode(page, mode);
         await page.waitForFunction(expected => window.__printCalls === expected, calls + 1);
         await page.emulateMedia({ media: "print" });
         const sheets = await page.locator(".class-list-sheet").count();
@@ -124,7 +126,8 @@ test("Class list: four notes, readable cells, watermark and no blank pages", asy
         assert.equal(text.includes("Note 6"), false);
         if (output) await writeFile(join(output, `${scenario.count}${scenario.long ? '-long' : ''}${scenario.noLogo ? '-no-logo' : ''}-${mode === "Liste provisoire" ? 'provisional' : 'class'}.pdf`), pdf);
         await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
-        assert.ok((await page.locator(".list-title").allTextContents()).every(title => title.startsWith("LISTE DE CLASSE")));
+        const unified = await page.locator("[data-unified-print=true]").count();
+        assert.ok((await page.locator(".list-title").allTextContents()).every(title => title.startsWith(unified ? mode.toUpperCase() : "LISTE DE CLASSE")));
       }
       assert.deepEqual(errors, []);
       await page.close();

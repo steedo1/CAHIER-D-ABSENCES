@@ -380,14 +380,19 @@ export default function ClassListPrintPage() {
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showCorrections, setShowCorrections] = useState(false);
-  const [customPrint, setCustomPrint] = useState(false);
+  const [documentType, setDocumentType] = useState<"provisional" | "class-list">("class-list");
+  const [loadedPreferenceKey, setLoadedPreferenceKey] = useState("");
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState("");
   const [pdfLink, setPdfLink] = useState<{ url: string; name: string } | null>(null);
   const [noteCount, setNoteCount] = useState(4);
-  const [showAverage, setShowAverage] = useState(true);
-  const [showRank, setShowRank] = useState(true);
-  const [showMatricule, setShowMatricule] = useState(false);
+  const [showAverage, setShowAverage] = useState(false);
+  const [showRank, setShowRank] = useState(false);
+  const [showMatricule, setShowMatricule] = useState(true);
+  const [showAffect, setShowAffect] = useState(true);
+  const [showBirth, setShowBirth] = useState(true);
+  const [showSex, setShowSex] = useState(true);
+  const [showRepeater, setShowRepeater] = useState(true);
   const [printOrientation, setPrintOrientation] = useState<"portrait" | "landscape">("portrait");
   const [arabicNameEdits, setArabicNameEdits] = useState<Record<string, string>>({});
   const [showArabicNames, setShowArabicNames] = useState(false);
@@ -590,15 +595,54 @@ export default function ClassListPrintPage() {
   );
 
   const primaryList = data?.school_cycle === "primary";
-  const customized = customPrint && !primaryList && !arabicList;
-  const landscape = primaryList || (customized && printOrientation === "landscape");
+  const unified = !primaryList && !arabicList;
+  const classicSettings = noteCount === 4 && showMatricule && showAffect && showBirth && showSex && showRepeater && !showAverage && !showRank && printOrientation === "portrait";
+  const customized = unified && !classicSettings;
+  const landscape = primaryList || (unified && printOrientation === "landscape");
+  const preferenceKey = data && unified ? "mon-cahier:class-list:v2:" + data.institution.id : "";
+
+  function resetPrintSettings() {
+    setNoteCount(4); setShowMatricule(true); setShowAffect(true); setShowBirth(true);
+    setShowSex(true); setShowRepeater(true); setShowAverage(false); setShowRank(false);
+    setPrintOrientation("portrait");
+  }
+
+  useEffect(() => {
+    if (!preferenceKey) return;
+    resetPrintSettings();
+    setDocumentType("class-list");
+    try {
+      const saved = JSON.parse(localStorage.getItem(preferenceKey) || "null");
+      if (saved) {
+        if (Number.isInteger(saved.noteCount) && saved.noteCount >= 0 && saved.noteCount <= 7) setNoteCount(saved.noteCount);
+        if (typeof saved.showMatricule === "boolean") setShowMatricule(saved.showMatricule);
+        if (typeof saved.showAffect === "boolean") setShowAffect(saved.showAffect);
+        if (typeof saved.showBirth === "boolean") setShowBirth(saved.showBirth);
+        if (typeof saved.showSex === "boolean") setShowSex(saved.showSex);
+        if (typeof saved.showRepeater === "boolean") setShowRepeater(saved.showRepeater);
+        if (typeof saved.showAverage === "boolean") setShowAverage(saved.showAverage);
+        if (typeof saved.showRank === "boolean") setShowRank(saved.showRank);
+        if (saved.printOrientation === "landscape" || saved.printOrientation === "portrait") setPrintOrientation(saved.printOrientation);
+      }
+    } catch { /* Browser storage unavailable: use defaults. */ }
+    setLoadedPreferenceKey(preferenceKey);
+  }, [preferenceKey]);
+
+  useEffect(() => {
+    if (!preferenceKey || loadedPreferenceKey !== preferenceKey) return;
+    try { localStorage.setItem(preferenceKey, JSON.stringify({ noteCount, showMatricule, showAffect, showBirth, showSex, showRepeater, showAverage, showRank, printOrientation })); } catch { /* Printing still works. */ }
+  }, [preferenceKey, loadedPreferenceKey, noteCount, showMatricule, showAffect, showBirth, showSex, showRepeater, showAverage, showRank, printOrientation]);
   const noteColumns = primaryList ? data?.mark_subjects || [] :
-    Array.from({ length: customized ? noteCount : 4 }, (_, n) => {
+    Array.from({ length: unified ? noteCount : 4 }, (_, n) => {
       const index = n + 1;
       return { id: String(index), name: `Note ${index}`, shortName: customized ? `N${index}` : `Note ${index}`, denominator: null };
     });
-  const printedColumnCount = (customized ? 2 + Number(showMatricule) + Number(showAverage) + Number(showRank) : 7) + noteColumns.length;
-  const noteWidth = landscape ? "16mm" : "11mm";
+  const printedColumnCount = (unified ? 2 + Number(showMatricule) + Number(showAffect) + Number(showBirth) + Number(showSex) + Number(showRepeater) + Number(showAverage) + Number(showRank) : 7) + noteColumns.length;
+  const availableWidth = landscape ? 285 : 198;
+  const fixedWidth = 7 + Number(showMatricule) * 22 + Number(showAffect) * 10 + Number(showBirth) * 23 + Number(showSex) * 10 + Number(showRepeater) * 10 + noteCount * (landscape ? 16 : 11) + Number(showAverage) * (landscape ? 18 : 14) + Number(showRank) * (landscape ? 14 : 10);
+  const widthScale = Math.min(1, availableWidth * 0.65 / fixedWidth);
+  const columnWidth = (mm: number) => `${mm * widthScale}mm`;
+  const noteWidth = columnWidth(landscape ? 16 : 11);
   const customPageCapacity = 30;
   // Au primaire, privilégier des cases suffisamment hautes pour écrire
   // les notes à la main plutôt qu'une feuille compacte illisible.
@@ -913,7 +957,7 @@ export default function ClassListPrintPage() {
 
   useEffect(() => {
     setPdfLink(null);
-  }, [classId, data, editable, customPrint, noteCount, showAverage, showRank, showMatricule, printOrientation, educatorName, customEducatorName]);
+  }, [classId, data, editable, documentType, noteCount, showAverage, showRank, showMatricule, showAffect, showBirth, showSex, showRepeater, printOrientation, educatorName, customEducatorName]);
 
   function printPdf() {
     setPdfError("");
@@ -962,8 +1006,8 @@ export default function ClassListPrintPage() {
       }
       const { downloadClassListBlob } = await import("@/lib/class-list-download");
       const blob = await downloadClassListBlob({ school: data.institution.name, classLabel: arabicClassLabel,
-        year: academicYearLabel, staff, columns, rows, landscape, logo });
-      const name = "liste-classe-" + String(data.class.label || "classe").replace(/[^a-zA-Z0-9_-]+/g, "-") + ".pdf";
+        year: academicYearLabel, staff, columns, rows, landscape, logo, provisional: unified && documentType === "provisional" });
+      const name = (unified && documentType === "provisional" ? "liste-provisoire-" : "liste-classe-") + String(data.class.label || "classe").replace(/[^a-zA-Z0-9_-]+/g, "-") + ".pdf";
       const url = URL.createObjectURL(blob);
       setPdfLink({ url, name });
       const link = document.createElement("a");
@@ -1189,12 +1233,14 @@ export default function ClassListPrintPage() {
         .roster-table .col-note { width: 4.6%; text-align: center; white-space: nowrap; }
 
         .custom-class-list .class-list-sheet { box-sizing: border-box; max-width: ${landscape ? "1123px" : "794px"}; }
-        .custom-class-list .roster-table .col-no { width: 7mm; }
-        .custom-class-list .roster-table .col-matricule { width: 22mm; white-space: normal; overflow-wrap: anywhere; }
+        .custom-class-list .roster-table .col-no { width: ${columnWidth(7)}; }
+        .custom-class-list .roster-table .col-matricule { width: ${columnWidth(22)}; white-space: normal; overflow-wrap: anywhere; }
+        .custom-class-list .roster-table .col-affect, .custom-class-list .roster-table .col-sex, .custom-class-list .roster-table .col-red { width: ${columnWidth(10)}; }
+        .custom-class-list .roster-table .col-date { width: ${columnWidth(23)}; white-space: normal; }
         .custom-class-list .roster-table .col-name { width: auto; white-space: normal; overflow-wrap: anywhere; }
         .custom-class-list .roster-table .col-note { width: ${noteWidth}; }
-        .custom-class-list .roster-table .col-average { width: ${landscape ? "18mm" : "14mm"}; text-align: center; }
-        .custom-class-list .roster-table .col-rank { width: ${landscape ? "14mm" : "10mm"}; text-align: center; }
+        .custom-class-list .roster-table .col-average { width: ${columnWidth(landscape ? 18 : 14)}; text-align: center; }
+        .custom-class-list .roster-table .col-rank { width: ${columnWidth(landscape ? 14 : 10)}; text-align: center; }
         @media screen and (max-width: 800px) {
           .custom-class-list { overflow-x: auto; }
           .custom-class-list .class-list-sheet { min-width: ${landscape ? "1050px" : "750px"}; }
@@ -1351,15 +1397,15 @@ export default function ClassListPrintPage() {
           >
             Retour
           </a>
-          <button
+          {!unified && <button
             type="button"
             onClick={printPdf}
             disabled={loading || !!error || !data}
             className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Imprimer
-          </button>
-          {!arabicList && <button type="button" onClick={() => void downloadPdf()} disabled={loading || !!error || !data || pdfBusy}
+            Exporter PDF
+          </button>}
+          {!unified && !arabicList && <button type="button" onClick={() => void downloadPdf()} disabled={loading || !!error || !data || pdfBusy}
             className="rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
             {pdfBusy ? "Création du PDF…" : "Télécharger PDF"}
           </button>}
@@ -1371,31 +1417,61 @@ export default function ClassListPrintPage() {
         {pdfLink && <a href={pdfLink.url} download={pdfLink.name} className="font-semibold text-blue-700 underline">PDF prêt — télécharger à nouveau</a>}
       </div>}
 
-      {data && !primaryList && !arabicList ? (
+      {data && unified ? (
         <section className="screen-toolbar mx-auto mb-4 max-w-6xl rounded-2xl border bg-white p-4 shadow-sm">
-          <div className="font-semibold text-slate-900">Personnaliser la liste PDF</div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" aria-pressed={!customPrint} onClick={() => setCustomPrint(false)}
-              className={`rounded-lg border px-4 py-2 text-sm font-semibold ${!customPrint ? "bg-slate-900 text-white" : "bg-white text-slate-700"}`}>Liste classique</button>
-            <button type="button" aria-pressed={customPrint} onClick={() => setCustomPrint(true)}
-              className={`rounded-lg border px-4 py-2 text-sm font-semibold ${customPrint ? "bg-slate-900 text-white" : "bg-white text-slate-700"}`}>Liste personnalisée</button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-semibold text-slate-900">Configuration de la liste PDF</div>
+              <p className="mt-1 text-xs text-slate-600">Composez votre liste ; l’aperçu ci-dessous se met à jour immédiatement.</p>
+            </div>
+            <button type="button" onClick={resetPrintSettings} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Rétablir les paramètres classiques</button>
           </div>
-          {customized ? <div className="mt-4 flex flex-wrap items-end gap-x-5 gap-y-3 text-sm">
-            <label className="flex flex-col gap-1 font-medium">Nombre de notes
-              <select value={noteCount} onChange={e => setNoteCount(Number(e.target.value))} className="rounded-lg border bg-white px-3 py-2">
-                {Array.from({length: 8}, (_, n) => <option key={n} value={n}>{n === 0 ? "Aucune note" : `${n} note${n > 1 ? "s" : ""}`}</option>)}
-              </select>
-            </label>
-            <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={showAverage} onChange={e => setShowAverage(e.target.checked)} /> Moyenne</label>
-            <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={showRank} onChange={e => setShowRank(e.target.checked)} /> Rang</label>
-            <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={showMatricule} onChange={e => setShowMatricule(e.target.checked)} /> Matricule</label>
-            <label className="flex flex-col gap-1 font-medium">Orientation A4
-              <select value={printOrientation} onChange={e => setPrintOrientation(e.target.value === "landscape" ? "landscape" : "portrait")} className="rounded-lg border bg-white px-3 py-2">
-                <option value="portrait">Portrait (vertical)</option><option value="landscape">Paysage (horizontal)</option>
-              </select>
-            </label>
-            <p className="w-full text-xs text-slate-600">Les cases sont vides pour écrire à la main. Le portrait privilégie la hauteur, le paysage la largeur. Vérifiez le nombre de pages dans l’aperçu avant impression. Le recto verso se choisit dans les réglages de l’imprimante.</p>
-          </div> : null}
+          <fieldset className="mt-4 rounded-xl border border-slate-200 p-3">
+            <legend className="px-1 text-sm font-semibold">Type de document</legend>
+            <div className="flex flex-wrap gap-2">
+              {([["provisional", "Liste provisoire"], ["class-list", "Liste de classe"]] as const).map(([value, label]) => (
+                <label key={value} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold ${documentType === value ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-slate-300 bg-white text-slate-700"}`}>
+                  <input type="radio" name="document-type" checked={documentType === value} onChange={() => setDocumentType(value)} />{label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="mt-3 rounded-xl border border-slate-200 p-3">
+            <legend className="px-1 text-sm font-semibold">Informations des élèves</legend>
+            <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-5">
+              {([
+                ["Matricule", showMatricule, setShowMatricule],
+                ["Affectation", showAffect, setShowAffect],
+                ["Date de naissance", showBirth, setShowBirth],
+                ["Sexe", showSex, setShowSex],
+                ["Redoublant", showRepeater, setShowRepeater],
+              ] as const).map(([label, checked, setChecked]) => <label key={label} className="flex items-center gap-2"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} />{label}</label>)}
+            </div>
+          </fieldset>
+          <fieldset className="mt-3 rounded-xl border border-slate-200 p-3">
+            <legend className="px-1 text-sm font-semibold">Notes et résultats</legend>
+            <div className="flex flex-wrap items-end gap-x-5 gap-y-3 text-sm">
+              <label className="flex flex-col gap-1 font-medium">Nombre de notes
+                <select value={noteCount} onChange={e => setNoteCount(Number(e.target.value))} className="rounded-lg border bg-white px-3 py-2">
+                  {Array.from({length: 8}, (_, n) => <option key={n} value={n}>{n === 0 ? "Aucune note" : `${n} note${n > 1 ? "s" : ""}`}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={showAverage} onChange={e => setShowAverage(e.target.checked)} /> Moyenne</label>
+              <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={showRank} onChange={e => setShowRank(e.target.checked)} /> Rang</label>
+            </div>
+          </fieldset>
+          <fieldset className="mt-3 rounded-xl border border-slate-200 p-3">
+            <legend className="px-1 text-sm font-semibold">Format d’impression</legend>
+            <div className="flex flex-wrap gap-4 text-sm">
+              <label className="flex items-center gap-2"><input type="radio" name="paper-orientation" checked={printOrientation === "portrait"} onChange={() => setPrintOrientation("portrait")} />Portrait</label>
+              <label className="flex items-center gap-2"><input type="radio" name="paper-orientation" checked={printOrientation === "landscape"} onChange={() => setPrintOrientation("landscape")} />Paysage</label>
+            </div>
+          </fieldset>
+          <p className="mt-3 text-xs text-slate-600">Les notes, moyenne et rang restent à compléter à la main. Les noms et le numéro d’ordre restent toujours visibles. Les préférences sont mémorisées sur cet appareil pour cet établissement. Le recto verso se choisit dans les réglages de l’imprimante.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={printPdf} disabled={loading || !!error || pdfBusy} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">Imprimer la liste</button>
+            <button type="button" onClick={() => void downloadPdf()} disabled={loading || !!error || pdfBusy} className="rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{pdfBusy ? "Création du PDF…" : "Télécharger le PDF"}</button>
+          </div>
         </section>
       ) : null}
 
@@ -1916,7 +1992,7 @@ export default function ClassListPrintPage() {
           </button>
         </div>
       ) : data ? (
-        <section className={`class-list-print-root ${primaryList ? "primary-class-list" : ""} ${arabicList ? "arabic-class-list" : ""} ${customized ? "custom-class-list" : ""} ${data.institution.code === "E020684" ? "epc-dimbokro-class-list" : ""}`}>
+        <section data-unified-print={unified ? "true" : undefined} className={`class-list-print-root ${primaryList ? "primary-class-list" : ""} ${arabicList ? "arabic-class-list" : ""} ${customized ? "custom-class-list" : ""} ${data.institution.code === "E020684" ? "epc-dimbokro-class-list" : ""}`}>
           {printedPages.map(({ students: pageStudents, startIndex }, pageIndex) => (
           <article
             className={`class-list-sheet ${primaryList
@@ -1958,7 +2034,7 @@ export default function ClassListPrintPage() {
 
               <div className="class-list-title-block">
                 <div className="list-title">
-                  {arabicList ? "قائمة التلاميذ (Liste de classe) — " : "LISTE DE CLASSE "}
+                  {arabicList ? "قائمة التلاميذ (Liste de classe) — " : unified && documentType === "provisional" ? "LISTE PROVISOIRE " : "LISTE DE CLASSE "}
                   {arabicClassLabel}
                 </div>
               </div>
@@ -2015,12 +2091,12 @@ export default function ClassListPrintPage() {
               <thead>
                 <tr>
                   <th className="col-no">{arabicList ? "م" : "N°"}</th>
-                  {(!customized || showMatricule) && <th className="col-matricule">{arabicList ? "الرقم (Mat.)" : "Matricule"}</th>}
+                  {(!unified || showMatricule) && <th className="col-matricule">{arabicList ? "الرقم (Mat.)" : "Matricule"}</th>}
                   <th className="col-name">{arabicList ? "الاسم واللقب (Nom et prénoms)" : "Nom et prénoms"}</th>
-                  {!customized && <><th className="col-affect">{arabicList ? "Aff." : "Aff."}</th>
-                  <th className="col-date">{arabicList ? "الميلاد (Né le)" : "Né(e) le"}</th>
-                  <th className="col-sex">{arabicList ? "الجنس" : "Sexe"}</th>
-                  <th className="col-red">{arabicList ? "إعادة" : "Red"}</th></>}
+                  {(!unified || showAffect) && <th className="col-affect">Aff.</th>}
+                  {(!unified || showBirth) && <th className="col-date">{arabicList ? "الميلاد (Né le)" : "Né(e) le"}</th>}
+                  {(!unified || showSex) && <th className="col-sex">{arabicList ? "الجنس" : "Sexe"}</th>}
+                  {(!unified || showRepeater) && <th className="col-red">{arabicList ? "إعادة" : "Red"}</th>}
                   {noteColumns.map(subject => <th key={subject.id} className="col-note"
                     title={subject.name} style={primaryList ? { width: `${42 / Math.max(noteColumns.length, 1)}%` } : undefined}>
                     {arabicList && primaryList ? (
@@ -2049,7 +2125,7 @@ export default function ClassListPrintPage() {
                   pageStudents.map((student, index) => (
                     <tr key={student.id}>
                       <td className="col-no">{startIndex + index + 1}</td>
-                      {(!customized || showMatricule) && <td className="col-matricule">
+                      {(!unified || showMatricule) && <td className="col-matricule">
                         {student.matricule || ""}
                       </td>}
                       <td className="col-name"
@@ -2069,16 +2145,10 @@ export default function ClassListPrintPage() {
                               lastName: student.last_name, firstName: student.first_name,
                             }, 285, estimateClassListNameWidth).text}
                       </td>
-                      {!customized && <><td className="col-affect">
-                        {affectationShort(student.is_affecte)}
-                      </td>
-                      <td className="col-date">
-                        {formatDateFR(student.birthdate)}
-                      </td>
-                      <td className="col-sex">{sexShort(student.gender)}</td>
-                      <td className="col-red">
-                        {student.is_repeater ? "R" : ""}
-                      </td></>}
+                      {(!unified || showAffect) && <td className="col-affect">{affectationShort(student.is_affecte)}</td>}
+                      {(!unified || showBirth) && <td className="col-date">{formatDateFR(student.birthdate)}</td>}
+                      {(!unified || showSex) && <td className="col-sex">{sexShort(student.gender)}</td>}
+                      {(!unified || showRepeater) && <td className="col-red">{student.is_repeater ? "R" : ""}</td>}
                       {noteColumns.map(subject => <td key={subject.id} className="col-note"></td>)}
                       {customized && showAverage && <td className="col-average" />}
                       {customized && showRank && <td className="col-rank" />}

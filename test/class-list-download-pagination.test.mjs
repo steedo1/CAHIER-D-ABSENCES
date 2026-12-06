@@ -31,3 +31,25 @@ test("real PDF: 29/30 students and headings on the same A4 page, in both orienta
     }
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test("provisional PDF respects selected columns, including results without notes", async () => {
+  const originalFetch = globalThis.fetch;
+  const font = await readFile(new URL("../public/card-fonts/DejaVuSans.ttf", import.meta.url));
+  globalThis.fetch = async () => new Response(font);
+  try {
+    for (const provisional of [false,true]) {
+      const columns = [{label:"N°",kind:"col-no"},{label:"Matricule",kind:"col-matricule"},{label:"Nom et prénoms",kind:"col-name"},{label:"Aff.",kind:"col-affect"},{label:"Né(e) le",kind:"col-date"},{label:"Sexe",kind:"col-sex"},{label:"MOY.",kind:"col-average"},{label:"RANG",kind:"col-rank"}];
+      const rows = Array.from({length:29}, (_,i)=>[String(i+1),"1234567A","ÉLÈVE"+String(i+1).padStart(3,"0")+" MARIE CHRISTIANE","A","06/12/2011","F","",""]);
+      const blob = await downloadClassListBlob({school:"Collège de démonstration",classLabel:"6e1",year:"2026-2027",staff:["Éducateur : Démonstration"],columns,rows,landscape:false,provisional});
+      const parser = new PDFParse({data:new Uint8Array(await blob.arrayBuffer())});
+      try {
+        const {pages,text} = await parser.getText();
+        assert.equal(pages.length,1);
+        assert.match(text,provisional ? /LISTE PROVISOIRE/ : /LISTE DE CLASSE/);
+        assert.match(text,/Matricule/); assert.match(text,/MOY\./); assert.match(text,/RANG/);
+        assert.doesNotMatch(text,/\bN1\b|\bRed\b/);
+        assert.equal((text.match(/ÉLÈVE\d{3}/g)||[]).length,29);
+      } finally { await parser.destroy(); }
+    }
+  } finally { globalThis.fetch = originalFetch; }
+});

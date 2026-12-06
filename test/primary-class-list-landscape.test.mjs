@@ -102,7 +102,7 @@ test("secondary class list remains A4 portrait with four generic note columns", 
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     await page.goto(`${url}?count=25`);
-    await page.getByRole("button", { name: "Liste de classe", exact: true }).waitFor();
+    await page.getByRole("radio", { name: "Liste de classe", exact: true }).waitFor();
     await page.emulateMedia({ media: "print" });
     assert.deepEqual(await page.locator(".roster-table th.col-note").allTextContents(),
       ["Note 1", "Note 2", "Note 3", "Note 4"]);

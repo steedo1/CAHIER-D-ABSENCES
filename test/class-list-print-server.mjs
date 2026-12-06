@@ -18,6 +18,7 @@ export async function startClassListFixture() {
   const tuning = await readFile("src/app/class-list-print-tuning.css", "utf8");
   const server = createServer((req, res) => {
     if (req.url === "/fixture.js") { res.setHeader("Content-Type", "text/javascript"); res.end(js.outputFiles[0].text); }
+    else if (req.url === "/card-fonts/DejaVuSans.ttf") { readFile("public/card-fonts/DejaVuSans.ttf").then(font => { res.setHeader("Content-Type", "font/ttf"); res.end(font); }, () => { res.statusCode = 404; res.end(); }); }
     else if (req.url === "/fixture.css") { res.setHeader("Content-Type", "text/css"); res.end(css.css + tuning); }
     else { res.setHeader("Content-Type", "text/html; charset=utf-8"); res.end('<!doctype html><html lang="fr"><head><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script src="/fixture.js"></script></body></html>'); }
   });

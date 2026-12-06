@@ -4,6 +4,11 @@ on:
     branches: [migration-render-test-20261021]
     paths:
       - 'src/lib/class-list-download.ts'
+      - 'src/app/admin/classes/liste/**'
+      - 'src/components/ClassListPrintEnhancer.tsx'
+      - 'test/class-list-unified-browser.test.mjs'
+      - 'test/class-list-print-fixture.tsx'
+      - 'test/class-list-print-server.mjs'
       - 'test/class-list-download-pagination.test.mjs'
       - '.github/workflows/class-list-download-pagination.yml'
 permissions:
@@ -11,7 +16,7 @@ permissions:
 jobs:
   real-pdf:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,3 +25,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --import tsx --test test/class-list-download-pagination.test.mjs
+      - run: npm run typecheck
+      - run: npx playwright install --with-deps chromium
+      - run: node --import tsx --test test/class-list-unified-browser.test.mjs

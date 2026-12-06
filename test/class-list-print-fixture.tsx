@@ -33,7 +33,9 @@ const students = Array.from({ length: count }, (_, index) => ({
 }));
 const logo = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><circle cx="90" cy="90" r="82" fill="none" stroke="#0f766e" stroke-width="8"/><path d="M40 55h40l10 12 10-12h40v65h-40l-10 12-10-12H40z" fill="#b91c1c"/><text x="90" y="155" text-anchor="middle" fill="#0f766e" font-size="18">ÉCOLE TEST</text></svg>');
 (window as any).__arabicNameSaves = [];
+const fixtureOriginalFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
+  if (String(input) === "/card-fonts/DejaVuSans.ttf") return fixtureOriginalFetch(input, init);
   if (String(input) === "/api/admin/classes/fixture/arabic-names" && init?.method === "PATCH") {
     const updates = JSON.parse(String(init.body)).updates;
     (window as any).__arabicNameSaves.push(updates);
@@ -67,7 +69,7 @@ window.fetch = async (input, init) => {
       academic_year: "2026-2027", education_type: "general_secondary" },
     academic_year: { label: "2026-2027" }, can_edit: !arabicRoster,
     can_edit_arabic_names: arabicRoster,
-    institution: { name: params.has("epc") ? "EPC Markaz At-Talim Al-Islami de Dimbokro" : "COLLÈGE PRIVÉ DE DÉMONSTRATION DE YAMOUSSOUKRO", code: params.has("epc") ? "E020684" : "000000",
+    institution: { id: "fixture-school", name: params.has("epc") ? "EPC Markaz At-Talim Al-Islami de Dimbokro" : "COLLÈGE PRIVÉ DE DÉMONSTRATION DE YAMOUSSOUKRO", code: params.has("epc") ? "E020684" : "000000",
       logo_url: params.has("noLogo") ? null : logo, email: "college.demonstration@example.invalid",
       regional_direction: "DRENA YAMOUSSOUKRO", status: "private", head_name: "KESSIE DÉSIRÉ OLIVIER",
       ...(teaching ? { document_signatories: resolveTeachingDocumentSignatories(signatureSettings, {
