@@ -112,6 +112,37 @@ for (const route of bulletinRoutes) {
     assert.deepEqual(cells(win.document,"Conduite").slice(1,4), ["0,00","1","0,00"]);
     win.close();
   });
+  test(`${route}: separate A1 and A2 rankings and printed statistics`, () => {
+    const props = bulletinProps();
+    const items = [["1ereA1", 12],["1ereA2", 16],["1ereA1", 10],["1ereA2",16],["1ereA2",null]].map(([ranking_series,general_avg],i)=>({
+      ...structuredClone(props.item),student_id:"series-"+i,ranking_series,official_track_code:ranking_series,general_avg
+    }));
+    const result = loadBulletinPage(route).computeRanksAndStats({items});
+    const byId = new Map(result.items.map(it => [it.student_id,it]));
+    assert.deepEqual(items.map(it=>byId.get(it.student_id).rank),[1,1,2,1,null]);
+    assert.deepEqual(items.map(it=>byId.get(it.student_id).series_effectif),[2,3,2,3,3]);
+    assert.equal(byId.get("series-0").series_stats.classAvg,11);
+    assert.equal(byId.get("series-1").series_stats.classAvg,16);
+    props.item = byId.get("series-0"); props.total=5;
+    const win=new Window();win.document.body.innerHTML=renderBulletin(route,props);
+    assert.match(win.document.body.textContent,/Effectif\s*:\s*2/);
+    win.close();
+  });
+  test(`${route}: non-followed subject hides coefficient, teacher and rank only at CSCA`, () => {
+    const props=bulletinProps();
+    props.institution.institution_name="CSCA Aboisso";
+    props.subjects.push({subject_id:"de",subject_name:"Allemand",coeff_bulletin:3,include_in_average:true});
+    props.item.per_subject.push({subject_id:"de",avg20:null,not_followed:true,teacher_name:"PROF TÉMOIN"});
+    const win=new Window();win.document.body.innerHTML=renderBulletin(route,props);
+    assert.deepEqual(cells(win.document,"Allemand").slice(1,7),["—","—","—","—","",""]);
+    assert.ok(win.document.querySelector("tr.csca-conduct-row"));
+    props.item.per_subject.find(s=>s.subject_id==="de").not_followed=false;
+    win.document.body.innerHTML=renderBulletin(route,props);
+    assert.equal(cells(win.document,"Allemand")[1],"NC");
+    assert.equal(cells(win.document,"Allemand")[2],"3");
+    assert.equal(cells(win.document,"Allemand")[6],"PROF TÉMOIN");
+    win.close();
+  });
   test(`${route}: actual rank enrichment keeps ties, zero, NC and component ranks`, () => {
     const props = bulletinProps();
     const input = { items: [12.06, "12.06", 0, null].map((general_avg, i) => ({ ...structuredClone(props.item), student_id: `p-${i}`, general_avg })) };
