@@ -343,6 +343,18 @@ test("un clic sur la synthèse consolidée sélectionne la discipline et tous se
   assert.match(markup(), /Élève test/);
   assert.match(markup(), />Note 1</);
   assert.match(markup(), />13</);
+  // CSCA 3e3: an absent component can be created while keeping the all-teachers view.
+  states[7] = [{ subject: { id: "inst-subject", name: "Français" }, teacher: { id: "teacher", display_name: "Professeur test" } }];
+  states[11].components = [{ id: "orthographe", label: "Orthographe-Grammaire", level: "3e" }];
+  const columnButton = () => {
+    const buttons = markup().match(/<button\b[^>]*>[\s\S]*?<\/button>/g) || [];
+    const button = buttons.find(button => button.includes("Créer une colonne"));
+    assert.ok(button, "Missing component must have a creation button");
+    return button.split(">")[0];
+  };
+  assert.doesNotMatch(columnButton(), /\bdisabled\b/, "A unique assigned teacher is sufficient");
+  states[7].push({ subject: { id: "inst-subject", name: "Français" }, teacher: { id: "other", display_name: "Autre professeur" } });
+  assert.match(columnButton(), /\bdisabled\b/, "Multiple assigned teachers require an explicit choice");
 });
 
 
