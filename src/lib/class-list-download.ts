@@ -1,6 +1,6 @@
 // Client-side class-list PDF: no pupil data leaves the browser.
 type Column = { label: string; kind: string };
-type Input = { school: string; classLabel: string; year: string; staff: string[]; columns: Column[]; rows: string[][]; landscape: boolean; logo?: string };
+type Input = { school: string; classLabel: string; year: string; staff: string[]; columns: Column[]; rows: string[][]; landscape: boolean; logo?: string; provisional?: boolean };
 
 export async function downloadClassListBlob(input: Input): Promise<Blob> {
   const PDFDocument = (await import("pdfkit/js/pdfkit.standalone.js")).default;
@@ -8,7 +8,7 @@ export async function downloadClassListBlob(input: Input): Promise<Blob> {
   if (!response.ok) throw Error("Police PDF indisponible.");
   const font = new Uint8Array(await response.arrayBuffer());
   const doc = new PDFDocument({ autoFirstPage: false, size: "A4", layout: input.landscape ? "landscape" : "portrait",
-    margins: { top: 18, bottom: 18, left: 18, right: 18 }, compress: true, info: { Title: "Liste de classe - Mon Cahier", Author: "Mon Cahier" } });
+    margins: { top: 18, bottom: 18, left: 18, right: 18 }, compress: true, info: { Title: (input.provisional ? "Liste provisoire" : "Liste de classe") + " - Mon Cahier", Author: "Mon Cahier" } });
   const chunks: Uint8Array[] = [];
   const done = new Promise<Blob>((resolve, reject) => {
     doc.on("data", chunk => chunks.push(chunk));
@@ -49,7 +49,7 @@ export async function downloadClassListBlob(input: Input): Promise<Blob> {
     const headingWidth = tableWidth - (input.logo ? 34 : 0);
     if (input.logo) { try { doc.image(input.logo, margin, 18, { fit: [28, 28] }); } catch { /* Logo optional. */ } }
     doc.fillColor("#111827").fontSize(12).text(input.school, headingX, 18, { width: headingWidth, align: "center" });
-    doc.fontSize(13).text("LISTE DE CLASSE — " + input.classLabel, headingX, doc.y + 3, { width: headingWidth, align: "center" });
+    doc.fontSize(13).text((input.provisional ? "LISTE PROVISOIRE — " : "LISTE DE CLASSE — ") + input.classLabel, headingX, doc.y + 3, { width: headingWidth, align: "center" });
     doc.fontSize(9).text("Année scolaire : " + input.year + "  |  Effectif : " + input.rows.length, margin, doc.y + 3, { width: tableWidth, align: "center" });
     if (input.staff.length) doc.fontSize(8).text(input.staff.join("  •  "), margin, doc.y + 3, { width: tableWidth, align: "center" });
     y = doc.y + 7;
