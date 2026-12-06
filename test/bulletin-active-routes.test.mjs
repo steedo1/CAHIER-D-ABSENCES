@@ -50,11 +50,10 @@ for (const route of bulletinRoutes) {
     const win = new Window(); win.document.body.innerHTML = renderBulletin(route, props);
     const rows = [...win.document.querySelectorAll(".discipline-table tbody tr")];
     const labels = rows.map(r => r.cells[0]?.textContent.trim());
-    assert.equal(labels.filter(name => name === "Conduite finale").length, 1);
-    assert.equal(labels.filter(name => name === "Conduite").length, 0);
-    assert.deepEqual(labels.slice(-5), ["Latin", "Religion", "Discipline", "Conduite finale", "TOTAUX :"]);
+    assert.equal(labels.filter(name => name === "Conduite").length, 1);
+    assert.deepEqual(labels.slice(-5), ["Latin", "Religion", "Discipline", "Conduite", "TOTAUX :"]);
     assert.deepEqual(cells(win.document, "Discipline").slice(1, 4), ["13,50", "—", "—"]);
-    assert.equal(cells(win.document, "Conduite finale")[3], "15,00");
+    assert.equal(cells(win.document, "Conduite")[3], "15,00");
     assert.deepEqual(cells(win.document, "TOTAUX :").slice(2, 4), ["16", "193,00"]);
     assert.equal(cells(win.document, "Latin")[3], "—");
     assert.equal(cells(win.document, "Religion")[3], "—");
@@ -73,7 +72,7 @@ for (const route of bulletinRoutes) {
     props.subjectGroups = [group("lettres","Lettres",["en","Latin","fr"]), group("autres","Autres",["Religion","edhc"])];
     const win = new Window(); win.document.body.innerHTML = renderBulletin(route, props);
     const labels = [...win.document.querySelectorAll(".discipline-table tbody tr")].map(r => r.cells[0]?.textContent.trim());
-    assert.deepEqual(labels.slice(-5), ["Latin","Religion","Discipline","Conduite finale","TOTAUX :"]);
+    assert.deepEqual(labels.slice(-5), ["Latin","Religion","Discipline","Conduite","TOTAUX :"]);
     assert.equal(cells(win.document, "Discipline")[1], "0,00");
     assert.deepEqual(cells(win.document, "TOTAUX :").slice(2, 4), ["16", "193,00"]);
     win.close();
@@ -86,6 +85,63 @@ for (const route of bulletinRoutes) {
     const win = new Window(); win.document.body.innerHTML = renderBulletin(route, props);
     assert.match(win.document.body.textContent, /Série\s*:\s*A1/);
     assert.equal(cells(win.document, "Mathématiques")[2], "4");
+    win.close();
+  });
+  test(`${route}: CSCA official bulletin values survive unavailable secondary conduct request`, () => {
+    const props = bulletinProps();
+    props.institution.institution_name = "CSCA Aboisso";
+    props.conduct = null;
+    props.item.discipline_avg = 10;
+    props.item.conduct_avg = 12;
+    for (const [name, avg] of [["Latin", null], ["Religion", 14]]) {
+      props.subjects.push({subject_id:name, subject_name:name, coeff_bulletin:1, include_in_average:false, is_conduct_component_only:true});
+      props.item.per_subject.push({subject_id:name, avg20:avg});
+    }
+    const win = new Window(); win.document.body.innerHTML = renderBulletin(route, props);
+    assert.deepEqual(cells(win.document,"Discipline").slice(1,4), ["10,00","—","—"]);
+    assert.deepEqual(cells(win.document,"Conduite").slice(1,4), ["12,00","1","12,00"]);
+    const labels = [...win.document.querySelectorAll(".discipline-table tbody tr")].map(r=>r.cells[0]?.textContent.trim());
+    assert.deepEqual(labels.slice(-5), ["Latin","Religion","Discipline","Conduite","TOTAUX :"]);
+    props.item.discipline_avg = null;
+    props.item.conduct_avg = 14;
+    win.document.body.innerHTML = renderBulletin(route, props);
+    assert.equal(cells(win.document,"Discipline")[1], "NC");
+    assert.deepEqual(cells(win.document,"Conduite").slice(1,4), ["14,00","1","14,00"]);
+    props.item.conduct_avg = 0;
+    win.document.body.innerHTML = renderBulletin(route, props);
+    assert.deepEqual(cells(win.document,"Conduite").slice(1,4), ["0,00","1","0,00"]);
+    win.close();
+  });
+  test(`${route}: separate A1 and A2 rankings and printed statistics`, () => {
+    const props = bulletinProps();
+    const items = [["1ereA1", 12],["1ereA2", 16],["1ereA1", 10],["1ereA2",16],["1ereA2",null]].map(([ranking_series,general_avg],i)=>({
+      ...structuredClone(props.item),student_id:"series-"+i,ranking_series,official_track_code:ranking_series,general_avg
+    }));
+    const result = loadBulletinPage(route).computeRanksAndStats({items});
+    const byId = new Map(result.items.map(it => [it.student_id,it]));
+    assert.deepEqual(items.map(it=>byId.get(it.student_id).rank),[1,1,2,1,null]);
+    assert.deepEqual(items.map(it=>byId.get(it.student_id).series_effectif),[2,3,2,3,3]);
+    assert.equal(byId.get("series-0").series_stats.classAvg,11);
+    assert.equal(byId.get("series-1").series_stats.classAvg,16);
+    props.item = byId.get("series-0"); props.total=5;
+    const win=new Window();win.document.body.innerHTML=renderBulletin(route,props);
+    assert.match(win.document.body.textContent,/Effectif\s*:\s*2/);
+    win.close();
+  });
+  test(`${route}: non-followed LV2 row disappears entirely only at CSCA`, () => {
+    const props=bulletinProps();
+    props.institution.institution_name="CSCA Aboisso";
+    props.subjects.push({subject_id:"de",subject_name:"Allemand",coeff_bulletin:3,include_in_average:true});
+    props.item.per_subject.push({subject_id:"de",avg20:null,not_followed:true,teacher_name:"PROF TÉMOIN"});
+    const win=new Window();win.document.body.innerHTML=renderBulletin(route,props);
+    assert.equal([...win.document.querySelectorAll(".discipline-table tbody tr")].some(row=>row.cells[0]?.textContent.trim()==="Allemand"),false);
+    assert.doesNotMatch(win.document.body.textContent,/PROF TÉMOIN/);
+    assert.ok(win.document.querySelector("tr.csca-conduct-row"));
+    props.item.per_subject.find(s=>s.subject_id==="de").not_followed=false;
+    win.document.body.innerHTML=renderBulletin(route,props);
+    assert.equal(cells(win.document,"Allemand")[1],"NC");
+    assert.equal(cells(win.document,"Allemand")[2],"3");
+    assert.equal(cells(win.document,"Allemand")[6],"PROF TÉMOIN");
     win.close();
   });
   test(`${route}: actual rank enrichment keeps ties, zero, NC and component ranks`, () => {

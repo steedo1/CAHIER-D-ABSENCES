@@ -108,6 +108,7 @@ type BulletinGroup = {
 type PerSubjectAvg = {
   subject_id: string;
   coeff_bulletin?: number;
+  not_followed?: boolean;
   avg20: number | null;
   subject_rank?: number | null;
   average_source?: string | null;
@@ -185,6 +186,12 @@ type EndOfYearDecisionView = {
 type BulletinItemBase = {
   student_id: string;
   official_track_code?: string | null;
+  ranking_series?: string | null;
+  series_effectif?: number;
+  series_stats?: ClassStats;
+  conduct_avg?: number | null;
+  discipline_avg?: number | null;
+  conduct_details?: ConductItem | null;
   full_name: string;
   matricule: string | null;
 
@@ -996,6 +1003,18 @@ function computeRanksAndStats(res: BulletinResponse | null): EnrichedBulletin | 
 
   const baseItems = res.items ?? [];
 
+  const seriesKeys = new Set(baseItems.map(it => it.ranking_series ?? null));
+  if (seriesKeys.size > 1 && baseItems.some(it => it.ranking_series)) {
+    const seriesItems = Array.from(seriesKeys).flatMap(series => {
+      const cohort = baseItems.filter(it => (it.ranking_series ?? null) === series);
+      const result = computeRanksAndStats({ ...res, items: cohort });
+      return (result?.items ?? []).map(it => ({
+        ...it, series_effectif: cohort.length, series_stats: result!.stats,
+      }));
+    });
+    return { response: res, items: seriesItems, stats: {highest:null,lowest:null,classAvg:null} };
+  }
+
   // ✅ Le front ne fabrique plus une moyenne générale quand l’API renvoie null.
   // Nouvelle règle :
   // - moyenne calculable, même partielle => rang autorisé ;
@@ -1373,7 +1392,9 @@ function StudentBulletinCard({
   const photoUrl = item.photo_url || (item as any).student_photo_url || null;
 
   const rawConductTotal =
-    conduct && typeof conduct.total === "number" ? conduct.total : null;
+    isCscaInstitution(institution) && item.conduct_avg !== undefined
+      ? item.conduct_avg
+      : conduct && typeof conduct.total === "number" ? conduct.total : null;
   const conductNoteOn20 = clampTo20(
     rawConductTotal !== null ? Number(rawConductTotal) : null
   );
@@ -1497,13 +1518,15 @@ function StudentBulletinCard({
 
   const subjectsForTable = useMemo(() => {
     return allSubjects.filter((s) => {
+      // Explicit LV2 choice: remove the entire non-followed row, including group totals' inputs.
+      if (isCscaInstitution(institution) && item.per_subject?.some(cell => cell.subject_id === s.subject_id && cell.not_followed === true)) return false;
       // La conduite ajoutée côté front n’apparaît que si elle existe.
       if (s.subject_id === conductSubject?.subject_id) return conductNoteOn20 !== null;
       // Les autres matières viennent de l’API bulletin : elles sont déjà filtrées côté API
       // pour exclure les matières non affectées. Si elles n’ont pas de note, on affiche NC.
       return true;
     });
-  }, [allSubjects, conductSubject, conductNoteOn20]);
+  }, [allSubjects, conductSubject, conductNoteOn20, institution, item.per_subject]);
 
   const effectiveCoeffBySubjectId = useMemo(() => {
     const map = new Map<string, number>();
@@ -1674,7 +1697,7 @@ function StudentBulletinCard({
   // Source officielle (sanctions et éventuelle correction manuelle incluses),
   // jamais la seule rubrique "discipline" du détail des quatre rubriques.
   const cscaDisciplineAverage = isCscaSchool
-    ? clampTo20(conduct?.discipline_final_avg20)
+    ? clampTo20(item.discipline_avg !== undefined ? item.discipline_avg : conduct?.discipline_final_avg20)
     : null;
 
   const mentions = generalAvgHasValue
@@ -1828,17 +1851,19 @@ function StudentBulletinCard({
 
     const subjectRankLabel =
       hasAvg && cell && cell.subject_rank != null ? `${cell.subject_rank}e` : "NC";
-    const subjectTeacher = cell?.teacher_name || "";
+    const notFollowed = isCscaSchool && cell?.not_followed === true;
+    const isCscaConductRow = isCscaSchool && isConductDisplaySubject(s, conductDisplayLabel);
+    const subjectTeacher = notFollowed ? "" : cell?.teacher_name || "";
     const appreciationLabel = hasAvg ? computeSubjectAppreciation(avg) : "Non classé";
 
     const signaturePng =
-      signaturesActive && cell && (cell as any).teacher_signature_png
+      !notFollowed && signaturesActive && cell && (cell as any).teacher_signature_png
         ? String((cell as any).teacher_signature_png)
         : null;
 
     const subComps = subjectCompsBySubject.get(s.subject_id) ?? [];
 
-    const specialRowClass = excludedFromTermAverage
+    const specialRowClass = isCscaConductRow ? "font-semibold csca-conduct-row" : excludedFromTermAverage
       ? "bg-slate-50 text-slate-700 italic"
       : "";
 
@@ -1846,21 +1871,21 @@ function StudentBulletinCard({
       <React.Fragment key={s.subject_id}>
         <tr className={specialRowClass}>
           <td className="bdr px-1 py-[1px]">
-            <span className={excludedFromTermAverage ? "font-semibold italic" : undefined}>
+            <span className={isCscaConductRow ? "font-bold text-slate-900" : excludedFromTermAverage ? "font-semibold italic" : undefined} style={isCscaConductRow ? { fontSize: "1.04em" } : undefined}>
               {s.subject_name}
             </span>
           </td>
           <td className="bdr px-1 py-[1px] text-center">
-            {hasAvg ? formatNumber(avg) : "NC"}
+            {notFollowed ? "—" : hasAvg ? formatNumber(avg) : "NC"}
           </td>
           <td className="bdr px-1 py-[1px] text-center">
-            {excludedFromTermAverage || !hasAvg ? "—" : formatNumber(effectiveCoeff, 0)}
+            {notFollowed ? "—" : excludedFromTermAverage || (!hasAvg && !isCscaSchool) ? "—" : formatNumber(effectiveCoeff, 0)}
           </td>
           <td className="bdr px-1 py-[1px] text-center">
             {excludedFromTermAverage ? "—" : hasAvg ? formatNumber(moyCoeff) : "—"}
           </td>
-          <td className="bdr px-1 py-[1px] text-center">{subjectRankLabel}</td>
-          <td className="bdr px-1 py-[1px]">{appreciationLabel}</td>
+          <td className="bdr px-1 py-[1px] text-center">{notFollowed ? "—" : subjectRankLabel}</td>
+          <td className="bdr px-1 py-[1px]">{notFollowed ? "" : appreciationLabel}</td>
           <td className="bdr px-1 py-[1px]">{subjectTeacher}</td>
           <td className="bdr p-0 align-middle sig-cell">
             {renderSignatureLine(signaturePng)}
@@ -2078,7 +2103,7 @@ function StudentBulletinCard({
             ) : null}
             <div>
               <span className="font-semibold">Effectif : </span>
-              <span>{total}</span>
+              <span>{item.series_effectif ?? total}</span>
             </div>
           </div>
 
@@ -2243,9 +2268,9 @@ function StudentBulletinCard({
                 <td className="bdr p-0 align-middle sig-cell" />
               </tr>
               {cscaConductSubjects.length
-                ? cscaConductSubjects.map(s => renderSubjectBlock({ ...s, subject_name: "Conduite finale" }))
+                ? cscaConductSubjects.map(s => renderSubjectBlock({ ...s, subject_name: "Conduite" }))
                 : <tr>
-                    <td className="bdr px-1 py-[1px]">Conduite finale</td>
+                    <td className="bdr px-1 py-[1px]">Conduite</td>
                     <td className="bdr px-1 py-[1px] text-center">NC</td>
                     <td className="bdr px-1 py-[1px] text-center">—</td>
                     <td className="bdr px-1 py-[1px] text-center">—</td>
@@ -2853,13 +2878,25 @@ export default function BulletinsPage() {
 
   const conductByStudentId = useMemo(() => {
     const map = new Map<string, ConductItem>();
-    if (!conductSummary || !Array.isArray(conductSummary.items)) return map;
-    conductSummary.items.forEach((it) => map.set(it.student_id, it));
+    if (Array.isArray(conductSummary?.items)) conductSummary.items.forEach((it) => map.set(it.student_id, it));
+    for (const item of bulletinRaw?.items ?? []) {
+      if (item.conduct_details) map.set(item.student_id, item.conduct_details);
+    }
     return map;
-  }, [conductSummary]);
+  }, [conductSummary, bulletinRaw]);
 
   const conductRankByStudentId = useMemo(() => {
     const map = new Map<string, number>();
+    const official = (bulletinRaw?.items ?? []).filter(it => it.conduct_details && typeof it.conduct_avg === "number" && Number.isFinite(it.conduct_avg));
+    if (official.length) {
+      for (const series of new Set(official.map(it => it.ranking_series ?? null))) {
+        const ordered = official.filter(it => (it.ranking_series ?? null) === series).sort((a,b) => Number(b.conduct_avg) - Number(a.conduct_avg));
+        let last: number | undefined;
+        let rank = 0;
+        ordered.forEach((it, i) => { const value = Number(it.conduct_avg); if (value !== last) { last = value; rank = i + 1; } map.set(it.student_id, rank); });
+      }
+      return map;
+    }
     const entries = Array.isArray(conductSummary?.items)
       ? conductSummary.items
           .map((it) => ({
@@ -2887,7 +2924,7 @@ export default function BulletinsPage() {
     });
 
     return map;
-  }, [conductSummary]);
+  }, [conductSummary, bulletinRaw]);
 
   const conductRubricMax = conductSummary?.rubric_max;
   const conductTotalMax = conductSummary?.total_max;
@@ -2905,6 +2942,7 @@ export default function BulletinsPage() {
 
     // ✅ Tri par moyenne générale décroissante
     arr.sort((a, b) => {
+      if (a.ranking_series && b.ranking_series && a.ranking_series !== b.ranking_series) return a.ranking_series.localeCompare(b.ranking_series);
       const avgA =
         a.general_avg !== null &&
         a.general_avg !== undefined &&
@@ -3617,7 +3655,7 @@ export default function BulletinsPage() {
                 classInfo={classInfo}
                 period={period}
                 institution={effectiveInstitution}
-                stats={stats}
+                stats={it.series_stats ?? stats}
                 conduct={conductByStudentId.get(it.student_id) || null}
                 conductLabel={conductSummary?.conduct_label || null}
                 conductTeacherName={conductSummary?.conduct_teacher_name || null}

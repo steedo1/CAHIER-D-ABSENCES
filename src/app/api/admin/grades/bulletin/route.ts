@@ -115,6 +115,7 @@ type ClassStudentRow = {
         is_repeater?: boolean | null;
         is_boarder?: boolean | null;
         is_affecte?: boolean | null;
+        lv2?: string | null;
       }
     | null;
 };
@@ -2083,7 +2084,8 @@ async function loadBulletin(
         regime,
         is_repeater,
         is_boarder,
-        is_affecte
+        is_affecte,
+        lv2
       )
     `
     )
@@ -2160,6 +2162,19 @@ async function loadBulletin(
     return [cs.student_id, track && mixedSeriesTracks?.has(track) ? track : classTrack] as const;
   }));
 
+  // CSCA: rank within official series without splitting physical classes.
+  const rankingSeriesByStudent = isCSCA && mixedSeriesTracks ? studentTrackById : null;
+  const rankForSeries = (averages: Map<string, number | null>) => {
+    if (!rankingSeriesByStudent) return buildRankMapFromAverageMap(averages);
+    const groups = new Map<string | null, Map<string, number | null>>();
+    for (const [id, avg] of averages) {
+      const key = rankingSeriesByStudent.get(id) ?? null;
+      const group = groups.get(key) ?? new Map<string, number | null>();
+      group.set(id, avg); groups.set(key, group);
+    }
+    return new Map(Array.from(groups.values()).flatMap(group => Array.from(buildRankMapFromAverageMap(group))));
+  };
+
   const bulletinAcademicYear =
     periodMeta.academic_year ?? classRow.academic_year ?? academicYearForPeriods ?? null;
 
@@ -2216,6 +2231,15 @@ async function loadBulletin(
   const clamp20 = (n: number) => Math.max(0, Math.min(20, n));
 
   const currentDisciplineByStudent = new Map<string, number>();
+  // One authoritative snapshot for the same class, period and calculation.
+  // Do not make printed grades depend on a second browser request.
+  const currentConductDetailsByStudent = new Map<string, {
+    student_id: string; total: number; discipline_final_avg20: number | null;
+    breakdown: { assiduite: number; tenue: number; moralite: number; discipline: number };
+    full_name: string; appreciation: string; conduct_teacher_name: string | null;
+    bulletin_absences?: number; absence_count?: number; justified_absences?: number;
+    tardy_count?: number; is_direct_conduct?: boolean;
+  }>();
   async function fetchConductAverageMap(
     from: string,
     to: string,
@@ -2268,7 +2292,19 @@ async function loadBulletin(
         if (!Number.isFinite(total)) continue;
 
         out.set(sid, clamp20(total));
-        if (isCSCA && from === dateFrom && to === dateTo && typeof it.discipline_final_avg20 === "number" && Number.isFinite(it.discipline_final_avg20)) currentDisciplineByStudent.set(sid, clamp20(it.discipline_final_avg20));
+        if (isCSCA && from === dateFrom && to === dateTo) {
+          const discipline = typeof it.discipline_final_avg20 === "number" && Number.isFinite(it.discipline_final_avg20)
+            ? clamp20(it.discipline_final_avg20) : null;
+          if (discipline !== null) currentDisciplineByStudent.set(sid, discipline);
+          if (!exportLight) currentConductDetailsByStudent.set(sid, {
+            student_id: sid, total: clamp20(total), discipline_final_avg20: discipline,
+            full_name: String(it.full_name || ""), appreciation: String(it.appreciation || ""),
+            breakdown: it.breakdown, conduct_teacher_name: it.conduct_teacher_name ?? null,
+            bulletin_absences: it.bulletin_absences, absence_count: it.absence_count,
+            justified_absences: it.justified_absences, tardy_count: it.tardy_count,
+            is_direct_conduct: it.is_direct_conduct,
+          });
+        }
       }
     } catch {
       // ne casse jamais le bulletin si la conduite échoue
@@ -2553,6 +2589,7 @@ async function loadBulletin(
       return {
         student_id: cs.student_id,
         official_track_code: mixedSeriesTracks ? studentTrackById.get(cs.student_id) ?? null : null,
+      ranking_series: rankingSeriesByStudent?.get(cs.student_id) ?? null,
         full_name: fullName,
         matricule: stu.matricule || null,
         photo_url: buildProtectedStudentPhotoUrl({
@@ -3394,7 +3431,11 @@ async function loadBulletin(
 
   // ✅ Conduite (coef 1) : on la récupère une seule fois pour la période demandée
   let conductAvgByStudent = await pendingConductMap;
-  if (isCSCA && dateFrom && dateTo && studentIds.length && !currentDisciplineByStudent.size) return NextResponse.json({ error: "Conduite CSCA indisponible : veuillez réessayer." }, { status: 503 });
+  // A missing discipline component must not reject a valid composite conduct score.
+  if (isCSCA && dateFrom && dateTo && studentIds.length &&
+      !Array.from(conductAvgByStudent?.values() ?? []).some(v => v !== null)) {
+    return NextResponse.json({ error: "Conduite CSCA indisponible : veuillez réessayer." }, { status: 503 });
+  }
 
   // Les moyennes de conduite saisies directement sont la source officielle.
   // L'appel HTTP interne peut échouer (session/cookie sur Render) : récupérer
@@ -3534,11 +3575,22 @@ async function loadBulletin(
       }
 
       const hasGrade = avg20 !== null && avg20 !== undefined && Number.isFinite(Number(avg20));
+      const lv2 = normalizeAsciiToken(String(stu.lv2 ?? ""));
+      const subjectLabel = normalizeAsciiToken(s.subject_name);
+      const subjectCode = normalizeAsciiToken(subjectById.get(s.subject_id)?.code);
+      const isGerman = ["all","allemand","allemandlv2"].includes(subjectLabel) || ["all","allemand"].includes(subjectCode);
+      const isSpanish = ["esp","espagnol","espagnollv2"].includes(subjectLabel) || ["esp","espagnol"].includes(subjectCode);
+      // Explicit choices only; preserve published marks if a choice conflicts.
+      const notFollowed = isCSCA && !hasGrade && (
+        (["all","allemand","allemandlv2"].includes(lv2) && isSpanish) ||
+        (["esp","espagnol","espagnollv2"].includes(lv2) && isGerman)
+      );
 
       return {
         subject_id: s.subject_id,
         avg20,
         coeff_bulletin: s.coeff_bulletin,
+        not_followed: notFollowed,
 
         // ✅ Bonus matière appliqué au bulletin sans casser l'ancien front.
         // avg20 = moyenne finale matière ; avg20_before_bonus garde la trace brute.
@@ -3695,6 +3747,7 @@ async function loadBulletin(
     }
 
     const expectedAverageSubjects = individualSubjects.filter((s) => {
+      if (per_subject.some(cell => cell.subject_id === s.subject_id && cell.not_followed)) return false;
       if (s.include_in_average === false) return false;
       const coeffSub = Number(s.coeff_bulletin ?? 0);
       if (!coeffSub || coeffSub <= 0) return false;
@@ -3738,6 +3791,7 @@ async function loadBulletin(
     return {
       student_id: cs.student_id,
       official_track_code: mixedSeriesTracks ? studentTrackById.get(cs.student_id) ?? null : null,
+      ranking_series: rankingSeriesByStudent?.get(cs.student_id) ?? null,
       full_name: fullName,
       matricule: stu.matricule || null,
 
@@ -3759,6 +3813,7 @@ async function loadBulletin(
       per_group,
       general_avg,
       discipline_avg: isCSCA ? (currentDisciplineByStudent.get(cs.student_id) ?? null) : null,
+      ...(isCSCA && !exportLight ? { conduct_details: currentConductDetailsByStudent.get(cs.student_id) ?? null } : {}),
       conduct_avg:
         conductAvgByStudent && conductAvgByStudent.get(cs.student_id) != null
           ? cleanNumber(conductAvgByStudent.get(cs.student_id), 4)
@@ -3795,15 +3850,21 @@ async function loadBulletin(
     generalAvgByStudent.set(String(it.student_id), g);
   }
 
-  const generalRankByStudent = buildRankMapFromAverageMap(generalAvgByStudent);
+  const generalRankByStudent = rankForSeries(generalAvgByStudent);
   for (const it of items as any[]) {
     const g = generalAvgByStudent.get(String(it.student_id)) ?? null;
     (it as any).rank = g !== null ? generalRankByStudent.get(String(it.student_id)) ?? null : null;
   }
 
   // Rang matière / sous-matière
-  applySubjectRanks(items);
-  applySubjectComponentRanks(items);
+  if (rankingSeriesByStudent) {
+    for (const series of new Set(rankingSeriesByStudent.values())) {
+      const cohort = items.filter(it => rankingSeriesByStudent.get(it.student_id) === series);
+      applySubjectRanks(cohort); applySubjectComponentRanks(cohort);
+    }
+  } else {
+    applySubjectRanks(items); applySubjectComponentRanks(items);
+  }
 
   // ✅ Professeurs par matière (même si evals vides : fallback class_teachers)
   await attachTeachersToSubjects(
@@ -4288,7 +4349,7 @@ async function loadBulletin(
       .slice(0, 2)
       .map((pm) => ({
         ...pm,
-        rankMap: buildRankMapFromAverageMap(pm.map),
+        rankMap: rankForSeries(pm.map),
       }));
 
     for (const sid of studentIds) {
@@ -4355,7 +4416,7 @@ async function loadBulletin(
       }
     }
 
-    const annualRankByStudent = buildRankMapFromAverageMap(annualAvgByStudent);
+    const annualRankByStudent = rankForSeries(annualAvgByStudent);
 
     for (const it of items) {
       const a = annualAvgByStudent.get(it.student_id) ?? null;

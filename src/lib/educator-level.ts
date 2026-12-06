@@ -22,3 +22,21 @@ export function canonicalEducatorLevel(
 
   return raw;
 }
+
+// Printed class lists must understand the official formation level stored
+// alongside the historical class label. This helper is for display only:
+// educator access/authorization keeps its existing scope.
+export function educatorAssignmentMatchesRosterClass(
+  assignment: { class_id?: string | null; level?: string | null },
+  classe: { id: string; level?: string | null; formation_level_code?: string | null; education_type?: string | null },
+): boolean {
+  const classId = String(assignment.class_id ?? "").trim();
+  if (classId) return classId === classe.id;
+  const assigned = String(assignment.level ?? "").trim();
+  if (!assigned) return false;
+  const educationType = classe.education_type || "general_secondary";
+  const candidates = [classe.level];
+  if (educationType === "general_secondary") candidates.push(classe.formation_level_code);
+  return candidates.some(level => Boolean(level) &&
+    canonicalEducatorLevel(level, educationType) === canonicalEducatorLevel(assigned, educationType));
+}

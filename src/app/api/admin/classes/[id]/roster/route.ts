@@ -1,3 +1,4 @@
+import { educatorAssignmentMatchesRosterClass } from "@/lib/educator-level";
 import { loadPrimaryClassRoster } from "@/lib/server/primary-class-roster";
 import { compareArabicClassListStudents } from "@/lib/class-list-arabic";
 import { loadLinkedClassEnrollments } from "@/lib/server/school-linked-class-roster";
@@ -270,7 +271,7 @@ async function loadEducatorProfiles(ids: string[]): Promise<ProfileMini[]> {
 async function getEducators(
   institutionId: string,
   classId: string,
-  classLevel: string | null | undefined,
+  classe: { level?: string | null; formation_level_code?: string | null; education_type?: string | null },
 ): Promise<ProfileMini[]> {
   const srv = getSupabaseServiceClient();
 
@@ -300,16 +301,10 @@ async function getEducators(
     : [];
   if (rows.length === 0) return loadEducatorProfiles(allEducatorIds);
 
-  const level = String(classLevel || "").trim();
   const matchingIds = Array.from(
     new Set<string>(
       rows
-        .filter((row: any) => {
-          const rowClassId = String(row.class_id || "").trim();
-          const rowLevel = String(row.level || "").trim();
-          if (rowClassId) return rowClassId === classId;
-          return !!level && rowLevel === level;
-        })
+        .filter((row: any) => educatorAssignmentMatchesRosterClass(row, { id: classId, ...classe }))
         .map((row: any) => String(row.profile_id || ""))
         .filter(Boolean),
     ),
@@ -555,7 +550,11 @@ export async function GET(
           ? String((cls as any).head_teacher_id)
           : null,
       ),
-      getEducators(institutionId, classId, (cls as any).level),
+      getEducators(institutionId, classId, {
+        level: cls.level,
+        formation_level_code: cls.formation_level_code,
+        education_type: cls.education_type,
+      }),
       loadEnrollments(true),
     ]);
 
