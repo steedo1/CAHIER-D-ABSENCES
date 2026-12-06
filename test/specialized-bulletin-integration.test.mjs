@@ -381,12 +381,14 @@ test("historical bulletin averages, subject calculations and ranks match the sta
     // (coefficient 1) in the average. This fixture has no sanctions or Latin/
     // Religion marks, hence its computed conduct is 20, not an invented subject mark.
     // Compare all other historical values exactly; the new per-subject coefficient
-    // metadata is independently asserted rather than stripping calculation fields.
+    // metadata and the LV2 not_followed marker are independently asserted rather than stripping calculation fields.
     const results = data => data.items.map(row => ({ student_id: row.student_id, general_avg: row.general_avg,
-      per_subject: row.per_subject.map(({ coeff_bulletin, ...subject }) => subject),
+      per_subject: row.per_subject.map(({ coeff_bulletin, not_followed, ...subject }) => subject),
       rank: row.rank, annual_avg: row.annual_avg, annual_rank: row.annual_rank }));
     for (const row of current.items) {
       assert.ok(row.per_subject.every(subject => subject.coeff_bulletin === 2), `${name}: fixture coefficients`);
+      assert.ok(row.per_subject.every(subject => subject.not_followed !== true), `${name}: fixture subjects must all be followed`);
+      assert.ok(row.per_subject.every(subject => subject.not_followed === undefined || subject.not_followed === false), `${name}: valid LV2 metadata for historical fixtures`);
     }
     const expected = results(baseline);
     // The LV2 omission feature adds explicit metadata; both fixture subjects are followed.
@@ -408,7 +410,7 @@ test("historical bulletin averages, subject calculations and ranks match the sta
     } else {
       assert.equal(currentDb.calls.length, baselineDb.calls.length, "Historical selection adds no Supabase queries");
     }
-    assert.deepEqual(results(current), expected, `${name}: historical results changed outside the approved conduct rule`);
+    assert.deepEqual(results(current), expected, `${name}: historical results changed outside the approved conduct and LV2 metadata rules`);
     assert.equal(current.specialized, undefined);
   }
 });
