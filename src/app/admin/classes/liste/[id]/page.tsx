@@ -186,6 +186,15 @@ export default function ClassListPrintPage() {
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showCorrections, setShowCorrections] = useState(false);
+  const [printModel, setPrintModel] = useState<"official" | "grades">("official");
+  const [noteCount, setNoteCount] = useState(4);
+  const [showAverage, setShowAverage] = useState(true);
+  const [showRank, setShowRank] = useState(true);
+  const [showMatricule, setShowMatricule] = useState(false);
+  const [gradeOrientation, setGradeOrientation] = useState<"portrait" | "landscape">("portrait");
+  const isGrades = printModel === "grades";
+  const paperOrientation = isGrades ? gradeOrientation : "landscape";
+  const gradeColumns = 2 + Number(showMatricule) + noteCount + Number(showAverage) + Number(showRank);
 
   async function load() {
     if (!classId) return;
@@ -298,7 +307,7 @@ export default function ClassListPrintPage() {
     <main className="min-h-screen bg-slate-100 px-4 py-5 text-slate-950 print:bg-white print:p-0">
       <style jsx global>{`
         @page {
-          size: A4 landscape;
+          size: A4 ${paperOrientation};
           margin: 6mm;
         }
 
@@ -314,6 +323,62 @@ export default function ClassListPrintPage() {
           font-family: Arial, Helvetica, sans-serif;
           overflow: hidden;
         }
+
+        .class-list-sheet.grade-sheet {
+          max-width: ${paperOrientation === "portrait" ? "794px" : "1123px"};
+          box-sizing: border-box;
+          overflow: visible;
+        }
+
+        .grade-sheet .official-header {
+          grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 0.9fr);
+          gap: 6px;
+          margin-bottom: 6px;
+        }
+        .grade-sheet .list-title {
+          box-sizing: border-box;
+          border-width: 2px;
+          font-size: 12px;
+          white-space: normal;
+          overflow-wrap: anywhere;
+          padding: 4px;
+        }
+        .grade-sheet .staff-line {
+          gap: 5px;
+          margin: 5px 0 6px;
+          font-size: 9px;
+          padding: 3px 4px;
+        }
+        .grade-sheet .roster-table {
+          font-size: 12px;
+        }
+        .grade-sheet .roster-table th {
+          font-size: 10px;
+          padding: 4px 1px;
+        }
+        .grade-sheet .roster-table td {
+          height: 6.5mm;
+          padding: 2px 3px;
+          box-sizing: border-box;
+        }
+        .grade-sheet .col-name {
+          overflow-wrap: anywhere;
+          line-height: 1.16;
+        }
+        .grade-sheet .grade-matricule-cell {
+          overflow-wrap: anywhere;
+          font-size: 10px;
+        }
+        .grade-sheet .grade-no { width: 7mm; text-align: center; }
+        .grade-sheet .grade-matricule { width: 22mm; }
+        .grade-sheet .grade-note { width: 11mm; text-align: center; }
+        .grade-sheet .grade-average { width: 14mm; text-align: center; }
+        .grade-sheet .grade-rank { width: 10mm; text-align: center; }
+        .grade-sheet.grade-landscape .grade-note { width: 16mm; }
+        .grade-sheet.grade-landscape .grade-average { width: 18mm; }
+        .grade-sheet.grade-landscape .grade-rank { width: 14mm; }
+        .grade-sheet.grade-landscape .roster-table td { height: 5mm; }
+        .grade-sheet .sheet-footer { break-inside: avoid; }
 
         .official-header {
           display: grid;
@@ -518,6 +583,40 @@ export default function ClassListPrintPage() {
             page-break-inside: avoid;
           }
 
+          .grade-sheet .roster-table {
+            font-size: 10pt !important;
+          }
+          .grade-sheet .roster-table th {
+            font-size: 8pt !important;
+            padding: 2px 1px !important;
+          }
+          .grade-sheet .roster-table td {
+            padding: 1px 3px !important;
+          }
+          .grade-sheet .list-title {
+            font-size: 12px !important;
+            padding: 4px !important;
+          }
+          .grade-sheet .roster-table thead {
+            display: table-header-group;
+          }
+          .grade-sheet .school-name {
+            font-size: 11px !important;
+          }
+          .grade-sheet .right-meta {
+            font-size: 9px !important;
+          }
+          .grade-sheet.grade-landscape .roster-table td {
+            height: 5mm;
+          }
+          .class-list-print-root:has(.grade-sheet) {
+            position: static !important;
+          }
+          main:has(.grade-sheet) {
+            padding: 0 !important;
+            min-height: 0 !important;
+          }
+
           .school-logo {
             width: 46px !important;
             height: 46px !important;
@@ -606,6 +705,56 @@ export default function ClassListPrintPage() {
             Exporter PDF
           </button>
         </div>
+      </div>
+
+      <div className="screen-toolbar mx-auto mb-4 max-w-6xl rounded-2xl border bg-white p-4 shadow-sm">
+        <div className="mb-3 font-semibold">Personnaliser la liste PDF</div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setPrintModel("official")} aria-pressed={!isGrades}
+            className={`rounded-lg border px-4 py-2 text-sm font-semibold ${!isGrades ? "bg-slate-900 text-white" : "bg-white text-slate-700"}`}>
+            Liste administrative
+          </button>
+          <button type="button" onClick={() => setPrintModel("grades")} aria-pressed={isGrades}
+            className={`rounded-lg border px-4 py-2 text-sm font-semibold ${isGrades ? "bg-slate-900 text-white" : "bg-white text-slate-700"}`}>
+            Fiche de notes / résultats
+          </button>
+        </div>
+        {isGrades ? (
+          <div className="mt-4 flex flex-wrap items-end gap-x-5 gap-y-3 text-sm">
+            <label className="flex flex-col gap-1 font-medium">
+              Colonnes de notes
+              <select value={noteCount} onChange={(e) => setNoteCount(Number(e.target.value))}
+                className="rounded-lg border bg-white px-3 py-2">
+                {Array.from({ length: 8 }, (_, n) => (
+                  <option key={n} value={n}>{n === 0 ? "Aucune note" : `${n} note${n > 1 ? "s" : ""}`}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 py-2">
+              <input type="checkbox" checked={showAverage} onChange={(e) => setShowAverage(e.target.checked)} />
+              Moyenne
+            </label>
+            <label className="flex items-center gap-2 py-2">
+              <input type="checkbox" checked={showRank} onChange={(e) => setShowRank(e.target.checked)} />
+              Rang
+            </label>
+            <label className="flex items-center gap-2 py-2">
+              <input type="checkbox" checked={showMatricule} onChange={(e) => setShowMatricule(e.target.checked)} />
+              Matricule
+            </label>
+            <label className="flex flex-col gap-1 font-medium">
+              Format A4
+              <select value={gradeOrientation} onChange={(e) => setGradeOrientation(e.target.value === "landscape" ? "landscape" : "portrait")}
+                className="rounded-lg border bg-white px-3 py-2">
+                <option value="portrait">Portrait (vertical)</option>
+                <option value="landscape">Paysage (horizontal)</option>
+              </select>
+            </label>
+            <div className="w-full text-xs text-slate-600">
+              Colonnes vides à compléter à la main. Le portrait privilégie le nombre de lignes ; le paysage offre plus de place pour écrire. Vérifiez le nombre de pages dans l’aperçu avant d’imprimer, notamment pour les noms longs.
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {showCorrections && data && canEdit ? (
@@ -718,7 +867,7 @@ export default function ClassListPrintPage() {
         </div>
       ) : data ? (
         <section className="class-list-print-root">
-          <article className="class-list-sheet">
+          <article className={`class-list-sheet${isGrades ? ` grade-sheet grade-${paperOrientation}` : ""}`}>
             <header className="official-header">
               <div className="school-block">
                 {data.institution.logo_url ? (
@@ -743,7 +892,7 @@ export default function ClassListPrintPage() {
               </div>
 
               <div className="text-center">
-                <div className="list-title">LISTE DE CLASSE {data.class.label}</div>
+                <div className="list-title">{isGrades && noteCount > 0 ? "FICHE DE NOTES" : isGrades && (showAverage || showRank) ? "LISTE DES RÉSULTATS" : "LISTE DE CLASSE"} {data.class.label}</div>
               </div>
 
               <div className="right-meta">
@@ -767,6 +916,42 @@ export default function ClassListPrintPage() {
               </div>
             </div>
 
+            {isGrades ? (
+              <table className="roster-table">
+                <colgroup>
+                  <col className="grade-no" />
+                  {showMatricule ? <col className="grade-matricule" /> : null}
+                  <col />
+                  {Array.from({ length: noteCount }, (_, n) => <col key={n} className="grade-note" />)}
+                  {showAverage ? <col className="grade-average" /> : null}
+                  {showRank ? <col className="grade-rank" /> : null}
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>N°</th>
+                    {showMatricule ? <th>Matricule</th> : null}
+                    <th>Nom et prénoms</th>
+                    {Array.from({ length: noteCount }, (_, n) => <th key={n}>N{n + 1}</th>)}
+                    {showAverage ? <th>MOY.</th> : null}
+                    {showRank ? <th>RANG</th> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {printedStudents.length === 0 ? (
+                    <tr><td colSpan={gradeColumns} className="text-center">Aucun élève inscrit dans cette classe.</td></tr>
+                  ) : printedStudents.map((student, index) => (
+                    <tr key={student.id}>
+                      <td className="text-center">{index + 1}</td>
+                      {showMatricule ? <td className="grade-matricule-cell">{student.matricule || ""}</td> : null}
+                      <td className="col-name">{formatTraditionalStudentName(student)}</td>
+                      {Array.from({ length: noteCount }, (_, n) => <td key={n} />)}
+                      {showAverage ? <td /> : null}
+                      {showRank ? <td /> : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
             <table className="roster-table">
               <thead>
                 <tr>
@@ -803,6 +988,7 @@ export default function ClassListPrintPage() {
                 )}
               </tbody>
             </table>
+            )}
 
             <footer className="sheet-footer">
               <div>
