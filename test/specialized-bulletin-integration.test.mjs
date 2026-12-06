@@ -389,6 +389,12 @@ test("historical bulletin averages, subject calculations and ranks match the sta
       assert.ok(row.per_subject.every(subject => subject.coeff_bulletin === 2), `${name}: fixture coefficients`);
     }
     const expected = results(baseline);
+    // The LV2 omission feature adds explicit metadata; both fixture subjects are followed.
+    // Keep full equality for all other subject fields and explicitly verify the new flag.
+    for (const row of expected) {
+      for (const subject of row.per_subject) subject.not_followed = false;
+    }
+    assert.ok(current.items.every(row => row.per_subject.every(subject => subject.not_followed === false)), `${name}: followed fixture subjects must remain visible`);
     if (name === "CSCA") {
       for (const row of expected) {
         // Two academic subjects, each coefficient 2, plus conduct /20 coefficient 1.
