@@ -30,8 +30,18 @@ export async function downloadClassListBlob(input: Input): Promise<Blob> {
   if (nameIndex < 0) throw Error("Liste PDF incomplète.");
   widths[nameIndex] = tableWidth - widths.reduce((a, b) => a + b, 0);
   const lineHeight = 12;
+  const nameSize = input.landscape ? 9 : 9.5;
+  const cellPadding = input.landscape ? 3 : 4;
   let y = 0, pageNumber = 0;
-  const bottom = () => doc.page.height - 34;
+  const bottom = () => doc.page.height - 42;
+  // Bound every text box: PDFKit otherwise creates pages implicitly when
+  // text approaches the bottom margin (even for a one-line footer).
+  function footer() {
+    const label = "Mon Cahier — www.mon-cahier.com — Page " + pageNumber;
+    doc.fontSize(8).fillColor("#475569").text(label, margin, doc.page.height - 34, {
+      width: tableWidth, height: 12, align: "center", lineGap: 0,
+    });
+  }
   function header() {
     doc.addPage();
     pageNumber++;
@@ -39,7 +49,7 @@ export async function downloadClassListBlob(input: Input): Promise<Blob> {
     const headingWidth = tableWidth - (input.logo ? 34 : 0);
     if (input.logo) { try { doc.image(input.logo, margin, 18, { fit: [28, 28] }); } catch { /* Logo optional. */ } }
     doc.fillColor("#111827").fontSize(12).text(input.school, headingX, 18, { width: headingWidth, align: "center" });
-    doc.fontSize(11).text("LISTE DE CLASSE — " + input.classLabel, headingX, doc.y + 3, { width: headingWidth, align: "center" });
+    doc.fontSize(13).text("LISTE DE CLASSE — " + input.classLabel, headingX, doc.y + 3, { width: headingWidth, align: "center" });
     doc.fontSize(9).text("Année scolaire : " + input.year + "  |  Effectif : " + input.rows.length, margin, doc.y + 3, { width: tableWidth, align: "center" });
     if (input.staff.length) doc.fontSize(8).text(input.staff.join("  •  "), margin, doc.y + 3, { width: tableWidth, align: "center" });
     y = doc.y + 7;
@@ -48,33 +58,34 @@ export async function downloadClassListBlob(input: Input): Promise<Blob> {
     let x = margin;
     input.columns.forEach((c, i) => {
       doc.save().lineWidth(0.45).rect(x, y, widths[i], h).fillAndStroke("#e9edf2", "#4b5563").restore();
-      doc.fillColor("#111827").text(c.label, x + 2, y + 3, { width: widths[i] - 4, align: "center" });
+      doc.fillColor("#111827").text(c.label, x + 2, y + 3, { width: widths[i] - 4, height: h - 4, align: "center" });
       x += widths[i];
     });
     y += h;
-    doc.fontSize(8).fillColor("#475569").text("Mon Cahier — www.mon-cahier.com — Page " + pageNumber, margin, doc.page.height - 23, { width: tableWidth, align: "center", lineBreak: false });
+
   }
   header();
   for (const row of input.rows) {
-    doc.fontSize(9);
-    const height = Math.max(input.landscape ? 13 : 17, ...row.map((value, i) => {
-      const size = i === nameIndex ? 9 : 8;
+    doc.fontSize(nameSize);
+    const height = Math.max(input.landscape ? 14 : 20, ...row.map((value, i) => {
+      const size = i === nameIndex ? nameSize : 8;
       doc.fontSize(size);
-      return Math.ceil(doc.heightOfString(value || " ", { width: widths[i] - 4, lineGap: 0 })) + 4;
+      return Math.ceil(doc.heightOfString(value || " ", { width: widths[i] - 4, lineGap: 0 })) + cellPadding;
     }));
-    if (y + height > bottom()) header();
+    if (y + height > bottom()) { footer(); header(); }
     let x = margin;
     for (let i = 0; i < widths.length; i++) {
       doc.lineWidth(0.45).strokeColor("#4b5563").rect(x, y, widths[i], height).stroke();
       const value = row[i] || "";
-      if (value) doc.fillColor("#111827").fontSize(i === nameIndex ? 9 : 8).text(value, x + 2, y + 2, {
-        width: widths[i] - 4, align: i === nameIndex ? "left" : "center", lineGap: 0,
+      if (value) doc.fillColor("#111827").fontSize(i === nameIndex ? nameSize : 8).text(value, x + 2, y + cellPadding / 2, {
+        width: widths[i] - 4, height: height - cellPadding / 2, align: i === nameIndex ? "left" : "center", lineGap: 0,
       });
       x += widths[i];
     }
     y += height;
   }
   if (!input.rows.length) doc.fontSize(10).text("Aucun élève inscrit dans cette classe.", margin, y + lineHeight, { width: tableWidth, align: "center" });
+  footer();
   doc.end();
   return done;
 }
