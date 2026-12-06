@@ -180,6 +180,9 @@ type BulletinAnnualCoverage = {
 
 type BulletinItemBase = {
   student_id: string;
+  official_track_code?: string | null;
+  ranking_series?: string | null;
+  per_subject_components?: { subject_id: string; component_id: string; avg20: number | null }[];
   full_name: string;
   matricule: string | null;
   photo_url?: string | null;
@@ -235,10 +238,15 @@ type BulletinItemWithRank = BulletinItemBase & {
 
 type BulletinResponse = {
   ok: boolean;
+  is_csca?: boolean;
+  subject_components?: { id: string; subject_id: string; label: string; short_label?: string | null }[];
   class: {
     id: string;
     label: string;
     code?: string | null;
+    level?: string | null;
+    bulletin_level?: string | null;
+    official_track_code?: string | null;
     academic_year?: string | null;
     head_teacher?: {
       id: string;
@@ -947,6 +955,27 @@ function filterBulletinByActiveStudents(
   };
 }
 
+// Les séries sont des cohortes pédagogiques du PV, jamais de nouvelles classes physiques.
+const COUNCIL_SERIES_LABELS: Record<string, string> = {
+  "1ereA1": "Première A1", "1ereA2": "Première A2",
+  "tleA1": "Terminale A1", "tleA2": "Terminale A2",
+};
+
+function councilSeriesOptions(classTrack: string | null | undefined): string[] {
+  if (classTrack === "1ereA1" || classTrack === "1ereA2") return ["1ereA1", "1ereA2"];
+  if (classTrack === "tleA1" || classTrack === "tleA2") return ["tleA1", "tleA2"];
+  return [];
+}
+
+function filterCouncilSeries(bulletin: BulletinResponse, series: string): BulletinResponse {
+  if (!series) return bulletin;
+  return {
+    ...bulletin,
+    class: { ...bulletin.class, label: COUNCIL_SERIES_LABELS[series] || bulletin.class.label },
+    items: (bulletin.items ?? []).filter(item => (item.ranking_series || item.official_track_code) === series),
+  };
+}
+
 function filterConductByActiveStudents(
   conduct: ConductSummaryResponse,
   activeStudentIds: Set<string> | null
@@ -989,6 +1018,7 @@ function LegacyConseilClassePage() {
   const [educationScope, setEducationScope] =
     useState<EducationScopeValue>(DEFAULT_EDUCATION_SCOPE);
   const selectedClassId = educationScope.classId;
+  const [selectedCouncilSeries, setSelectedCouncilSeries] = useState("");
 
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -1026,6 +1056,33 @@ function LegacyConseilClassePage() {
     () => Boolean(conductSummary?.is_csca) || isCscaInstitution(institution),
     [conductSummary?.is_csca, institution]
   );
+  const councilSeriesChoices = useMemo(() => {
+    const cls = classes.find(c => c.id === selectedClassId);
+    return isCscaSchool ? councilSeriesOptions(cls?.official_track_code) : [];
+  }, [classes, selectedClassId, isCscaSchool]);
+
+  function resetCouncilPreview() {
+    setActiveStudentIds([]);
+    setBulletinRaw(null);
+    setConductSummary(null);
+    setCurrentAffectations([]);
+    setYearPeriodBulletins({});
+    setStoredYearDecisions({});
+    setCouncilDecisionDrafts({});
+    setDecisionStorageAvailable(null);
+    setDecisionStorageMessage(null);
+    setPreviewOpen(false);
+    setGeneralObservation("");
+    setProblemsText("");
+    setSolutionsText("");
+    setHeadTeacherName("");
+    setErrorMsg(null);
+  }
+
+  function changeCouncilSeries(series: string) {
+    resetCouncilPreview();
+    setSelectedCouncilSeries(series);
+  }
 
   useEffect(() => {
     const run = async () => {
@@ -1139,10 +1196,8 @@ function LegacyConseilClassePage() {
     setSelectedPeriodId("");
     setDateFrom("");
     setDateTo("");
-    setActiveStudentIds([]);
-    setBulletinRaw(null);
-    setYearPeriodBulletins({});
-    setErrorMsg(null);
+    setSelectedCouncilSeries("");
+    resetCouncilPreview();
   }
 
   const selectedPeriod = useMemo(
@@ -1250,6 +1305,10 @@ function LegacyConseilClassePage() {
       setErrorMsg("Veuillez sélectionner une classe.");
       return;
     }
+    if (councilSeriesChoices.length > 0 && !councilSeriesChoices.includes(selectedCouncilSeries)) {
+      setErrorMsg("Veuillez sélectionner la série pédagogique A1 ou A2.");
+      return;
+    }
     if (!dateFrom || !dateTo) {
       setErrorMsg("Veuillez choisir une période.");
       return;
@@ -1257,6 +1316,9 @@ function LegacyConseilClassePage() {
 
     try {
       setLoading(true);
+      setBulletinRaw(null);
+      setPreviewOpen(false);
+      setActiveStudentIds([]);
       setConductSummary(null);
       setCurrentAffectations([]);
       setYearPeriodBulletins({});
@@ -1285,8 +1347,6 @@ function LegacyConseilClassePage() {
         fetch(`/api/admin/affectations/current`, { cache: "no-store" }),
       ]);
 
-      setActiveStudentIds(activeIdsForClass ? Array.from(activeIdsForClass) : []);
-
       if (!resBulletin.ok) {
         const txt = await resBulletin.text().catch(() => "");
         throw new Error(
@@ -1297,14 +1357,32 @@ function LegacyConseilClassePage() {
       const rawBulletin = (await resBulletin.json()) as BulletinResponse;
       if (!rawBulletin.ok) throw new Error("Réponse bulletin invalide.");
 
-      const json = filterBulletinByActiveStudents(rawBulletin, activeIdsForClass);
+      const activeBulletin = filterBulletinByActiveStudents(rawBulletin, activeIdsForClass);
+      const requiredSeries = rawBulletin.is_csca || isCscaSchool
+        ? councilSeriesOptions(rawBulletin.class?.official_track_code || classes.find(c => c.id === selectedClassId)?.official_track_code)
+        : [];
+      if (requiredSeries.length && !requiredSeries.includes(selectedCouncilSeries)) {
+        throw new Error("Veuillez sélectionner une série pédagogique A1 ou A2 avant de générer le procès-verbal.");
+      }
+      const series = requiredSeries.length ? selectedCouncilSeries : "";
+      if (series && activeBulletin.items.some(item => !requiredSeries.includes(item.ranking_series || item.official_track_code || ""))) {
+        throw new Error("La série de certains élèves n'est pas renseignée. Vérifiez la liste des classes.");
+      }
+      const json = filterCouncilSeries(activeBulletin, series);
+      if (series && json.items.length === 0) {
+        throw new Error("Aucun élève actif trouvé dans cette série pédagogique.");
+      }
+      const councilActiveIds = series
+        ? new Set(json.items.map(item => item.student_id))
+        : activeIdsForClass;
+      setActiveStudentIds(councilActiveIds ? Array.from(councilActiveIds) : []);
       setBulletinRaw(json);
 
       if (resConduct.ok) {
         try {
           const conductJson = (await resConduct.json()) as ConductSummaryResponse;
           if (conductJson && Array.isArray(conductJson.items)) {
-            setConductSummary(filterConductByActiveStudents(conductJson, activeIdsForClass));
+            setConductSummary(filterConductByActiveStudents(conductJson, councilActiveIds));
           }
         } catch (err) {
           console.warn("[ConseilClasse] lecture conduite impossible", err);
@@ -1372,7 +1450,7 @@ function LegacyConseilClassePage() {
                 if (!res.ok) return [period.id, null] as const;
                 const rawPeriodBulletin = (await res.json()) as BulletinResponse;
                 if (!rawPeriodBulletin?.ok) return [period.id, null] as const;
-                const js = filterBulletinByActiveStudents(rawPeriodBulletin, activeIdsForClass);
+                const js = filterBulletinByActiveStudents(rawPeriodBulletin, councilActiveIds);
                 return [period.id, computeRanksAndStats(js)] as const;
               } catch (err) {
                 console.warn("[ConseilClasse] bulletin période ignoré", period.id, err);
@@ -1649,6 +1727,34 @@ function LegacyConseilClassePage() {
       .filter((stat) => stat.noted_count > 0);
   }, [effectiveSubjects, councilRows, conductSummary]);
 
+  // Exclusivement la section imprimée « Statistiques par discipline ».
+  // Les moyennes officielles du bulletin et la liste des membres du conseil restent intactes.
+  const disciplineStats = useMemo(() => {
+    const level = normalizePlainText(bulletinRaw?.class?.bulletin_level || bulletinRaw?.class?.level);
+    if (!(bulletinRaw?.is_csca || isCscaSchool) || !/^[3456](e|eme)?$/.test(level)) return subjectStats;
+    return subjectStats.map(stat => {
+      if (normalizePlainText(stat.subject_name) !== "francais") return stat;
+      const component = bulletinRaw?.subject_components?.find(comp =>
+        comp.subject_id === stat.subject_id &&
+        normalizePlainText(comp.label) === "composition francaise");
+      const values = councilRows.flatMap(row => {
+        const value = component
+          ? row.per_subject_components?.find(comp => comp.subject_id === stat.subject_id && comp.component_id === component.id)?.avg20
+          : null;
+        return value !== null && value !== undefined && Number.isFinite(Number(value)) ? [Number(value)] : [];
+      });
+      return {
+        ...stat,
+        noted_count: values.length,
+        not_noted_count: Math.max(0, councilRows.length - values.length),
+        avg20: values.length ? round2(values.reduce((a,b) => a+b, 0) / values.length) : null,
+        gte10: values.filter(v => v >= 10).length,
+        between85And10: values.filter(v => v >= 8.5 && v < 10).length,
+        lt85: values.filter(v => v < 8.5).length,
+      };
+    });
+  }, [bulletinRaw, isCscaSchool, subjectStats, councilRows]);
+
   const councilTeacherRows = useMemo(() => {
     const grouped = new Map<
       string,
@@ -1921,7 +2027,7 @@ function LegacyConseilClassePage() {
         ...row,
         annual_rank:
           row.annual_avg !== null && row.annual_avg !== undefined && Number.isFinite(Number(row.annual_avg))
-            ? row.annual_rank ?? rankMap.get(row.student_id) ?? null
+            ? (selectedCouncilSeries ? rankMap.get(row.student_id) ?? null : row.annual_rank ?? rankMap.get(row.student_id) ?? null)
             : null,
       }))
       .sort((a, b) => {
@@ -1940,7 +2046,7 @@ function LegacyConseilClassePage() {
           numeric: true,
         });
       });
-  }, [isLastSelectedPeriod, annualPeriods, yearPeriodBulletins, councilRows]);
+  }, [isLastSelectedPeriod, annualPeriods, yearPeriodBulletins, councilRows, selectedCouncilSeries]);
 
   const annualDecisionRows = useMemo(() => {
     return annualRecapRows.map((row) => {
@@ -2572,12 +2678,21 @@ function LegacyConseilClassePage() {
             value={educationScope}
             onChange={changeEducationScope}
             classes={filteredClasses}
-            disabled={classesLoading}
+            disabled={classesLoading || loading || decisionSaving}
             title="Contexte du conseil de classe"
             className="mt-4"
           />
 
           <div className="mt-4 grid gap-3 md:grid-cols-6">
+            {councilSeriesChoices.length > 0 && (
+              <div className="md:col-span-2">
+                <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Classe pédagogique</label>
+                <Select value={selectedCouncilSeries} onChange={e => changeCouncilSeries(e.target.value)} disabled={loading || decisionSaving}>
+                  <option value="">Sélectionner la série…</option>
+                  {councilSeriesChoices.map(series => <option key={series} value={series}>{COUNCIL_SERIES_LABELS[series]}</option>)}
+                </Select>
+              </div>
+            )}
             <div className="md:col-span-2">
               <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Année scolaire</label>
               <Select
@@ -2592,11 +2707,10 @@ function LegacyConseilClassePage() {
                   setSelectedPeriodId("");
                   setDateFrom("");
                   setDateTo("");
-                  setActiveStudentIds([]);
-                  setBulletinRaw(null);
-                              setYearPeriodBulletins({});
+                  setSelectedCouncilSeries("");
+                  resetCouncilPreview();
                 }}
-                disabled={periodsLoading || academicYears.length === 0}
+                disabled={loading || decisionSaving || periodsLoading || academicYears.length === 0}
               >
                 <option value="">{academicYears.length === 0 ? "Non configuré" : "Toutes années…"}</option>
                 {academicYears.map((year) => (
@@ -2610,7 +2724,7 @@ function LegacyConseilClassePage() {
               <Select
                 value={selectedPeriodId}
                 onChange={(e) => setSelectedPeriodId(e.target.value)}
-                disabled={periodsLoading || filteredPeriods.length === 0}
+                disabled={loading || decisionSaving || periodsLoading || filteredPeriods.length === 0}
               >
                 <option value="">{filteredPeriods.length === 0 ? "Aucune période" : "Sélectionner…"}</option>
                 {filteredPeriods.map((p) => (
@@ -2632,7 +2746,7 @@ function LegacyConseilClassePage() {
             </div>
 
             <div className="md:col-span-2 flex items-end">
-              <Button type="button" className="w-full" onClick={handleLoadCouncilData} disabled={loading || !selectedClassId || !dateFrom || !dateTo}>
+              <Button type="button" className="w-full" onClick={handleLoadCouncilData} disabled={loading || !selectedClassId || !dateFrom || !dateTo || (councilSeriesChoices.length > 0 && !selectedCouncilSeries)}>
                 {loading ? "Chargement…" : "Charger le procès-verbal"}
               </Button>
             </div>
@@ -2963,7 +3077,7 @@ function LegacyConseilClassePage() {
                         <OfficialTd>{row.matricule || "—"}</OfficialTd>
                         <OfficialTd>{formatDateFR(row.birthdate || row.birth_date)}</OfficialTd>
                         <OfficialTd center>{formatNumber(row.general_avg)}</OfficialTd>
-                        <OfficialTd center>{formatRankNC(row.rank)}</OfficialTd>
+                        <OfficialTd center>{formatRankNC(row.rank)}{selectedCouncilSeries && row.rank !== null ? `/${councilRows.length}` : ""}</OfficialTd>
                         <OfficialTd center>{row.mentions.distinction === "excellence" ? "X" : ""}</OfficialTd>
                         <OfficialTd center>{row.mentions.distinction === "honour" ? "X" : ""}</OfficialTd>
                         <OfficialTd center>{row.mentions.distinction === "encouragement" ? "X" : ""}</OfficialTd>
@@ -3112,7 +3226,7 @@ function LegacyConseilClassePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {subjectStats.map((s) => {
+                  {disciplineStats.map((s) => {
                     const base = s.noted_count || 0;
                     return (
                       <tr key={s.subject_id}>
