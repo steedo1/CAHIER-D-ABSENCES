@@ -19,7 +19,7 @@ export async function downloadClassListBlob(input: Input): Promise<Blob> {
   doc.font("school");
   const margin = 18;
   const tableWidth = (input.landscape ? 841.89 : 595.28) - 2 * margin;
-  const fixed = input.columns.map(c => c.kind === "col-name" ? 0 : c.kind === "col-no" ? 20
+  const fixed: number[] = input.columns.map(c => c.kind === "col-name" ? 0 : c.kind === "col-no" ? 20
     : c.kind === "col-matricule" ? 70 : c.kind === "col-date" ? 63
     : c.kind === "col-average" ? 39 : c.kind === "col-rank" ? 31
     : c.kind === "col-note" ? (input.landscape ? 44 : 29) : 26);
