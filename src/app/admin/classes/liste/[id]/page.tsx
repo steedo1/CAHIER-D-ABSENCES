@@ -381,6 +381,9 @@ export default function ClassListPrintPage() {
   const [saving, setSaving] = useState(false);
   const [showCorrections, setShowCorrections] = useState(false);
   const [customPrint, setCustomPrint] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState("");
+  const [pdfLink, setPdfLink] = useState<{ url: string; name: string } | null>(null);
   const [noteCount, setNoteCount] = useState(4);
   const [showAverage, setShowAverage] = useState(true);
   const [showRank, setShowRank] = useState(true);
@@ -904,8 +907,74 @@ export default function ClassListPrintPage() {
     }
   }
 
+  useEffect(() => {
+    return () => { if (pdfLink) URL.revokeObjectURL(pdfLink.url); };
+  }, [pdfLink]);
+
+  useEffect(() => {
+    setPdfLink(null);
+  }, [classId, data, editable, customPrint, noteCount, showAverage, showRank, showMatricule, printOrientation, educatorName, customEducatorName]);
+
   function printPdf() {
-    setTimeout(() => window.print(), 60);
+    setPdfError("");
+    try {
+      // Keep the native print call in the original user gesture (mobile browsers).
+      if (typeof window.print !== "function") throw Error("Impression non disponible.");
+      window.print();
+    } catch {
+      setPdfError("L’impression directe est indisponible. Téléchargez le PDF ou ouvrez cette page dans Chrome.");
+    }
+  }
+
+  async function downloadPdf() {
+    if (!data || pdfBusy) return;
+    setPdfError("");
+    setPdfBusy(true);
+    setPdfLink(null);
+    try {
+      const root = document.querySelector(".class-list-print-root");
+      const table = root?.querySelector("table.roster-table");
+      if (!root || !table) throw Error("La liste n’est pas encore chargée.");
+      const columns = Array.from(table.querySelectorAll("thead th")).map(th => ({
+        label: (th.textContent || "").trim(),
+        kind: Array.from(th.classList).find(name => name.startsWith("col-")) || "",
+      }));
+      const rows = Array.from(root.querySelectorAll<HTMLTableRowElement>("table.roster-table tbody tr"))
+        .filter(row => row.querySelector("td.col-name"))
+        .map(row => Array.from(row.cells).map(cell =>
+          cell.classList.contains("col-name") ? cell.dataset.fullName || cell.textContent?.trim() || "" : cell.textContent?.trim() || ""));
+      const staff = Array.from(root.querySelectorAll(".staff-line > div")).map(el => (el as HTMLElement).innerText.trim().replace(/\s+/g, " ")).filter(Boolean);
+      let logo: string | undefined;
+      const img = root.querySelector<HTMLImageElement>(".school-logo");
+      if (img?.complete && img.naturalWidth) {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 150; canvas.height = 150;
+          const context = canvas.getContext("2d");
+          if (context) {
+            const scale = Math.min(150 / img.naturalWidth, 150 / img.naturalHeight);
+            const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+            context.fillStyle = "#fff"; context.fillRect(0, 0, 150, 150);
+            context.drawImage(img, (150 - w) / 2, (150 - h) / 2, w, h);
+            logo = canvas.toDataURL("image/jpeg", 0.9);
+          }
+        } catch { /* Keep export usable even if the remote logo blocks canvas access. */ }
+      }
+      const { downloadClassListBlob } = await import("@/lib/class-list-download");
+      const blob = await downloadClassListBlob({ school: data.institution.name, classLabel: arabicClassLabel,
+        year: academicYearLabel, staff, columns, rows, landscape, logo });
+      const name = "liste-classe-" + String(data.class.label || "classe").replace(/[^a-zA-Z0-9_-]+/g, "-") + ".pdf";
+      const url = URL.createObjectURL(blob);
+      setPdfLink({ url, name });
+      const link = document.createElement("a");
+      link.href = url; link.download = name;
+      document.body.appendChild(link); link.click(); link.remove();
+    } catch (err) {
+      console.error("[class-list/pdf]", err);
+      setPdfError("Impossible de télécharger le PDF. Réessayez ou utilisez Imprimer.");
+    } finally {
+      setPdfBusy(false);
+    }
   }
 
   return (
@@ -1288,10 +1357,19 @@ export default function ClassListPrintPage() {
             disabled={loading || !!error || !data}
             className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Exporter PDF
+            Imprimer
           </button>
+          {!arabicList && <button type="button" onClick={() => void downloadPdf()} disabled={loading || !!error || !data || pdfBusy}
+            className="rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
+            {pdfBusy ? "Création du PDF…" : "Télécharger PDF"}
+          </button>}
         </div>
       </div>
+
+      {(pdfError || pdfLink) && <div className="screen-toolbar mx-auto mb-4 max-w-6xl rounded-xl border bg-white p-3 text-sm" role="status">
+        {pdfError && <p className="text-red-700">{pdfError}</p>}
+        {pdfLink && <a href={pdfLink.url} download={pdfLink.name} className="font-semibold text-blue-700 underline">PDF prêt — télécharger à nouveau</a>}
+      </div>}
 
       {data && !primaryList && !arabicList ? (
         <section className="screen-toolbar mx-auto mb-4 max-w-6xl rounded-2xl border bg-white p-4 shadow-sm">
