@@ -214,6 +214,7 @@ type BulletinItemBase = {
   student_id: string;
   official_track_code?: string | null;
   ranking_series?: string | null;
+  conduct_educator_name?: string | null;
   series_effectif?: number;
   series_stats?: ClassStats;
   conduct_avg?: number | null;
@@ -1621,7 +1622,7 @@ function StudentBulletinCard({
   // une deuxième ligne de conduite.
   const conductDisplayLabel = "Conduite";
   const conductResponsibleName =
-    String(conductTeacherName || conduct?.conduct_teacher_name || "").trim() || null;
+    String(item.conduct_educator_name !== undefined ? item.conduct_educator_name ?? "" : conduct?.conduct_teacher_name || conductTeacherName || "").trim() || null;
 
   const existingConductSubject = useMemo(
     () => subjects.find((s) => isConductDisplaySubject(s, conductDisplayLabel)) || null,
@@ -2063,11 +2064,11 @@ function StudentBulletinCard({
       hasAvg && cell && cell.subject_rank != null ? `${cell.subject_rank}e` : "NC";
     const notFollowed = isCscaSchool && cell?.not_followed === true;
     const isCscaConductRow = isCscaSchool && isConductDisplaySubject(s, conductDisplayLabel);
-    const subjectTeacher = notFollowed ? "" : cell?.teacher_name || "";
+    const subjectTeacher = notFollowed ? "" : isCscaConductRow ? conductResponsibleName || "" : cell?.teacher_name || "";
     const appreciationLabel = hasAvg ? computeSubjectAppreciation(avg) : "Non classé";
 
     const signaturePng =
-      !notFollowed && signaturesActive && cell && (cell as any).teacher_signature_png
+      !notFollowed && !isCscaConductRow && signaturesActive && cell && (cell as any).teacher_signature_png
         ? String((cell as any).teacher_signature_png)
         : null;
 
@@ -2580,7 +2581,7 @@ function StudentBulletinCard({
                   <span className="font-semibold">
                     {generalAvgHasValue ? formatRankOrNC(item.rank) : "NC"}
                   </span>{" "}
-                  / {total}
+                  / {item.series_effectif ?? total}
                 </div>
               </div>
 
@@ -2599,7 +2600,7 @@ function StudentBulletinCard({
                   <span className="font-semibold">
                     {annualAvgHasValue ? formatRankOrNC(annualRank) : "NC"}
                   </span>{" "}
-                  / {total}
+                  / {item.series_effectif ?? total}
                 </div>
               </div>
             </div>
@@ -2619,7 +2620,7 @@ function StudentBulletinCard({
               <span className="font-semibold">
                 {generalAvgHasValue ? formatRankOrNC(item.rank) : "NC"}
               </span>{" "}
-              / {total}
+              / {item.series_effectif ?? total}
             </div>
           </div>
         )}
@@ -2701,7 +2702,7 @@ function StudentBulletinCard({
                     const avgLabel = hasNumericValue(row.avg20)
                       ? `${formatNumber(row.avg20)} / 20`
                       : "NC";
-                    const rankLabel = formatReminderRank(row.rank, total);
+                    const rankLabel = formatReminderRank(row.rank, item.series_effectif ?? total);
 
                     return (
                       <div

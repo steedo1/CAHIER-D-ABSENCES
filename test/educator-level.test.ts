@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canonicalEducatorLevel, educatorAssignmentMatchesRosterClass } from "../src/lib/educator-level";
+import { canonicalEducatorLevel, educatorAssignmentMatchesRosterClass, assignedRosterEducatorId } from "../src/lib/educator-level";
 
 test("mêmes niveaux de collège sous leurs codes historique et officiel", () => {
   for (const digit of ["3", "4", "5", "6"]) {
@@ -32,4 +32,13 @@ test("les listes CSCA retrouvent l'éducateur via le niveau historique ou offici
   assert.equal(educatorAssignmentMatchesRosterClass({class_id:"ta",level:"TA"},{id:"ta",level:"TA"}), true);
   assert.equal(educatorAssignmentMatchesRosterClass({level:"2ndeA"},{id:"c",level:"2C",formation_level_code:"2ndeC",education_type:"general_secondary"}), false);
   assert.equal(educatorAssignmentMatchesRosterClass({level:"2ndeA"},{id:"c",level:"2A",formation_level_code:"2ndeA",education_type:"technical_secondary"}), false);
+});
+
+test("bulletin: class-specific assignment wins and ambiguity never prints a wrong educator", () => {
+  const classe = {id:"ta",level:"TA",formation_level_code:"tleA2",education_type:"general_secondary"};
+  const rows = [{profile_id:"wrong-role",class_id:"ta"},{profile_id:"level",level:"tleA2"},{profile_id:"assigned",class_id:"ta"}];
+  assert.equal(assignedRosterEducatorId(rows,classe,new Set(["level","assigned"])), "assigned");
+  assert.equal(assignedRosterEducatorId(rows,classe,new Set(["level"])), "level");
+  assert.equal(assignedRosterEducatorId([...rows,{profile_id:"other",class_id:"ta"}],classe,new Set(["assigned","other"])), null);
+  assert.equal(assignedRosterEducatorId(rows,classe,new Set()), null);
 });

@@ -126,6 +126,10 @@ for (const route of bulletinRoutes) {
     props.item = byId.get("series-0"); props.total=5;
     const win=new Window();win.document.body.innerHTML=renderBulletin(route,props);
     assert.match(win.document.body.textContent,/Effectif\s*:\s*2/);
+    assert.match(win.document.body.textContent,/Rang\s*:\s*1(?:er|e)\s*\/\s*2/);
+    props.item = byId.get("series-1");
+    win.document.body.innerHTML=renderBulletin(route,props);
+    assert.match(win.document.body.textContent,/Rang\s*:\s*1(?:er|e)\s*\/\s*3/);
     win.close();
   });
   test(`${route}: non-followed LV2 row disappears entirely only at CSCA`, () => {
@@ -142,6 +146,21 @@ for (const route of bulletinRoutes) {
     assert.equal(cells(win.document,"Allemand")[1],"NC");
     assert.equal(cells(win.document,"Allemand")[2],"3");
     assert.equal(cells(win.document,"Allemand")[6],"PROF TÉMOIN");
+    win.close();
+  });
+  test(`${route}: assigned educator appears for discipline and conduct even without secondary request`, () => {
+    const props=bulletinProps();
+    props.institution.institution_name="CSCA Aboisso";
+    props.item.conduct_educator_name="M. ADJOBI JEAN MARIE";
+    props.item.discipline_avg=10;
+    props.item.conduct_avg=12;
+    props.conduct=null;
+    props.conductTeacherName="WRONG LEGACY TEACHER";
+    props.subjects.push({subject_id:"conduct",subject_name:"Conduite",coeff_bulletin:1,include_in_average:true});
+    props.item.per_subject.push({subject_id:"conduct",avg20:12,teacher_name:"WRONG SUBJECT TEACHER"});
+    const win=new Window();win.document.body.innerHTML=renderBulletin(route,props);
+    assert.equal(cells(win.document,"Discipline")[6],"M. ADJOBI JEAN MARIE");
+    assert.equal(cells(win.document,"Conduite")[6],"M. ADJOBI JEAN MARIE");
     win.close();
   });
   test(`${route}: actual rank enrichment keeps ties, zero, NC and component ranks`, () => {

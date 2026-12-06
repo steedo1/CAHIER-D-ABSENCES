@@ -1,3 +1,4 @@
+import { loadAssignedCSCAEducator } from "@/lib/server/csca-conduct-educator";
 import { isTrustedAppOrigin } from "@/lib/request-origin";
 import { directAverageMap, directComponentAverageMap, finalSubjectAverage } from "@/lib/grades/direct-subject-averages";
 import { frenchComponentContribution } from "@/lib/grades/french-component-points";
@@ -1869,6 +1870,7 @@ async function loadBulletin(
       : true;
 
   const isCSCA = isCSCAInstitution(institutionMeta);
+  const cscaEducator = isCSCA && !exportLight ? await loadAssignedCSCAEducator(srvClient, institutionId, classRow) : null;
   // Never copy CSCA exceptions to other schools. The historical engine still
   // identifies the institution itself; this option only limits the teaching
   // scope for a specialized FRANCO-ARABIC secondary presentation.
@@ -2590,6 +2592,7 @@ async function loadBulletin(
         student_id: cs.student_id,
         official_track_code: mixedSeriesTracks ? studentTrackById.get(cs.student_id) ?? null : null,
       ranking_series: rankingSeriesByStudent?.get(cs.student_id) ?? null,
+      ...(isCSCA && !exportLight ? { conduct_educator_name: cscaEducator?.name ?? null } : {}),
         full_name: fullName,
         matricule: stu.matricule || null,
         photo_url: buildProtectedStudentPhotoUrl({
@@ -3792,6 +3795,7 @@ async function loadBulletin(
       student_id: cs.student_id,
       official_track_code: mixedSeriesTracks ? studentTrackById.get(cs.student_id) ?? null : null,
       ranking_series: rankingSeriesByStudent?.get(cs.student_id) ?? null,
+      ...(isCSCA && !exportLight ? { conduct_educator_name: cscaEducator?.name ?? null } : {}),
       full_name: fullName,
       matricule: stu.matricule || null,
 

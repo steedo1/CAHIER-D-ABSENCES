@@ -40,3 +40,16 @@ export function educatorAssignmentMatchesRosterClass(
   return candidates.some(level => Boolean(level) &&
     canonicalEducatorLevel(level, educationType) === canonicalEducatorLevel(assigned, educationType));
 }
+
+/** Pick a single assigned educator, preferring an explicit class assignment.
+ * Ambiguous assignments must not be printed as if they were confirmed. */
+export function assignedRosterEducatorId(
+  rows: readonly { profile_id: string; class_id?: string | null; level?: string | null }[],
+  classe: Parameters<typeof educatorAssignmentMatchesRosterClass>[1],
+  eligibleIds: ReadonlySet<string>,
+): string | null {
+  const matches = rows.filter(row => eligibleIds.has(row.profile_id) && educatorAssignmentMatchesRosterClass(row, classe));
+  const specific = matches.filter(row => row.class_id === classe.id);
+  const ids = new Set((specific.length ? specific : matches).map(row => row.profile_id));
+  return ids.size === 1 ? [...ids][0] : null;
+}
