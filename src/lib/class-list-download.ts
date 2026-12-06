@@ -30,6 +30,8 @@ export async function downloadClassListBlob(input: Input): Promise<Blob> {
   if (nameIndex < 0) throw Error("Liste PDF incomplète.");
   widths[nameIndex] = tableWidth - widths.reduce((a, b) => a + b, 0);
   const lineHeight = 12;
+  const nameSize = input.landscape ? 9 : 9.5;
+  const cellPadding = input.landscape ? 3 : 4;
   let y = 0, pageNumber = 0;
   const bottom = () => doc.page.height - 42;
   // Bound every text box: PDFKit otherwise creates pages implicitly when
@@ -64,19 +66,19 @@ export async function downloadClassListBlob(input: Input): Promise<Blob> {
   }
   header();
   for (const row of input.rows) {
-    doc.fontSize(9.5);
-    const height = Math.max(input.landscape ? 13 : 20, ...row.map((value, i) => {
-      const size = i === nameIndex ? 9.5 : 8;
+    doc.fontSize(nameSize);
+    const height = Math.max(input.landscape ? 14 : 20, ...row.map((value, i) => {
+      const size = i === nameIndex ? nameSize : 8;
       doc.fontSize(size);
-      return Math.ceil(doc.heightOfString(value || " ", { width: widths[i] - 4, lineGap: 0 })) + 4;
+      return Math.ceil(doc.heightOfString(value || " ", { width: widths[i] - 4, lineGap: 0 })) + cellPadding;
     }));
     if (y + height > bottom()) { footer(); header(); }
     let x = margin;
     for (let i = 0; i < widths.length; i++) {
       doc.lineWidth(0.45).strokeColor("#4b5563").rect(x, y, widths[i], height).stroke();
       const value = row[i] || "";
-      if (value) doc.fillColor("#111827").fontSize(i === nameIndex ? 9.5 : 8).text(value, x + 2, y + 2, {
-        width: widths[i] - 4, height: height - 3, align: i === nameIndex ? "left" : "center", lineGap: 0,
+      if (value) doc.fillColor("#111827").fontSize(i === nameIndex ? nameSize : 8).text(value, x + 2, y + cellPadding / 2, {
+        width: widths[i] - 4, height: height - cellPadding / 2, align: i === nameIndex ? "left" : "center", lineGap: 0,
       });
       x += widths[i];
     }
