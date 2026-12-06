@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [migration-render-test-20261021]
     paths:
+      - 'src/app/admin/notes/statistiques/**'
+      - 'src/app/api/admin/grades/register/**'
+      - 'test/grade-register-loading.test.mjs'
       - 'src/app/grades/**'
       - 'src/app/api/grades/**'
       - 'src/app/api/teacher/grades/**'

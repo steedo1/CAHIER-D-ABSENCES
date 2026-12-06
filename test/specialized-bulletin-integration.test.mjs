@@ -377,11 +377,41 @@ test("historical bulletin averages, subject calculations and ranks match the sta
     const baseline = await before.json(), current = await after.json();
     assert.ok(baseline.items.length > 0);
     assert.ok(baseline.items.some(row => typeof row.general_avg === "number"), JSON.stringify(baseline.items));
+    // The 2026-12 CSCA conduct fix deliberately includes the official conduct
+    // (coefficient 1) in the average. This fixture has no sanctions or Latin/
+    // Religion marks, hence its computed conduct is 20, not an invented subject mark.
+    // Compare all other historical values exactly; the new per-subject coefficient
+    // metadata and the LV2 not_followed marker are independently asserted rather than stripping calculation fields.
     const results = data => data.items.map(row => ({ student_id: row.student_id, general_avg: row.general_avg,
-      per_subject: row.per_subject, rank: row.rank, annual_avg: row.annual_avg, annual_rank: row.annual_rank }));
-    assert.deepEqual(results(current), results(baseline), `${name}: historical results changed`);
+      per_subject: row.per_subject.map(({ coeff_bulletin, not_followed, ...subject }) => subject),
+      rank: row.rank, annual_avg: row.annual_avg, annual_rank: row.annual_rank }));
+    for (const row of current.items) {
+      assert.ok(row.per_subject.every(subject => subject.coeff_bulletin === 2), `${name}: fixture coefficients`);
+      assert.ok(row.per_subject.every(subject => subject.not_followed !== true), `${name}: fixture subjects must all be followed`);
+      assert.ok(row.per_subject.every(subject => subject.not_followed === undefined || subject.not_followed === false), `${name}: valid LV2 metadata for historical fixtures`);
+    }
+    const expected = results(baseline);
+    // The LV2 omission feature adds explicit metadata; both fixture subjects are followed.
+    // Keep full equality for all other subject fields and explicitly verify the new flag.
+    for (const row of expected) {
+      for (const subject of row.per_subject) subject.not_followed = false;
+    }
+    assert.ok(current.items.every(row => row.per_subject.every(subject => subject.not_followed === false)), `${name}: followed fixture subjects must remain visible`);
+    if (name === "CSCA") {
+      for (const row of expected) {
+        // Two academic subjects, each coefficient 2, plus conduct /20 coefficient 1.
+        const academicPoints = row.per_subject.reduce((sum, subject) => sum + subject.avg20 * 2, 0);
+        const officialAverage = Number(((academicPoints + 20) / 5).toFixed(4));
+        row.general_avg = officialAverage;
+        row.annual_avg = officialAverage;
+      }
+      assert.ok(current.items.every(row => row.discipline_avg === 20), "CSCA discipline is computed independently");
+      assert.equal(currentDb.calls.some(call => call.op !== "read"), false, "CSCA bulletin remains read-only");
+    } else {
+      assert.equal(currentDb.calls.length, baselineDb.calls.length, "Historical selection adds no Supabase queries");
+    }
+    assert.deepEqual(results(current), expected, `${name}: historical results changed outside the approved conduct and LV2 metadata rules`);
     assert.equal(current.specialized, undefined);
-    assert.equal(currentDb.calls.length, baselineDb.calls.length, "Historical selection adds no Supabase queries");
   }
 });
 
