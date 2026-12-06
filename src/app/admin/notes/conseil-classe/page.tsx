@@ -2524,7 +2524,7 @@ function LegacyConseilClassePage() {
         .pv-xs { font-size: 10px; }
         .pv-center { text-align: center; }
         .pv-right { text-align: right; }
-        .pv-summary-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; align-items: start; }
+        .pv-summary-grid { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 12px; align-items: start; }
         .pv-summary-grid > div { min-width: 0; }
         .pv-ruled {
           min-height: 126px; border: 1px solid var(--pv-grid); white-space: pre-wrap;
@@ -2563,8 +2563,7 @@ function LegacyConseilClassePage() {
           .pv-page + .pv-page { break-before: page; page-break-before: always; }
           .pv-grid-table { break-inside: auto; }
           .pv-header, .pv-signature-zone { break-inside: avoid; page-break-inside: avoid; }
-          .pv-summary-grid { display: block; }
-          .pv-summary-grid > div + div { margin-top: 10px; }
+          .pv-summary-grid { break-inside: avoid; page-break-inside: avoid; }
           .pv-summary-grid > div { break-inside: avoid; page-break-inside: avoid; }
         }
       `}</style>
@@ -2949,38 +2948,31 @@ function LegacyConseilClassePage() {
               <div className="mt-3">
                 <OfficialBand>Compte rendu</OfficialBand>
                 <table className="pv-grid-table mt-1 pv-mini">
-                  <thead>
-                    <tr>
-                      <th></th>
-                      <th>Filles</th>
-                      <th>Garçons</th>
-                      <th>Total</th>
-                      <th>Filles Red.</th>
-                      <th>Garçons Red.</th>
-                      <th>Total Red.</th>
-                      <th>Filles Aff.</th>
-                      <th>Garçons Aff.</th>
-                      <th>Total Aff.</th>
-                      <th>Filles N. Aff.</th>
-                      <th>Garçons N. Aff.</th>
-                      <th>Total N. Aff.</th>
-                    </tr>
-                  </thead>
+                  <thead><tr>
+                    <th style={{ width: "24%" }}>Effectifs</th>
+                    <th>Inscrits</th><th>Redoublants</th><th>Affectés</th><th>Non affectés</th>
+                  </tr></thead>
                   <tbody>
                     <tr>
-                      <OfficialTd strong>Total</OfficialTd>
+                      <OfficialTd>Filles</OfficialTd>
                       <OfficialTd center>{summaryCounts.girls}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.boys}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.total}</OfficialTd>
                       <OfficialTd center>{summaryCounts.girlsRep}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.boysRep}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.totalRep}</OfficialTd>
                       <OfficialTd center>{summaryCounts.girlsAff}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.boysAff}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.totalAff}</OfficialTd>
                       <OfficialTd center>{summaryCounts.girlsNonAff}</OfficialTd>
+                    </tr>
+                    <tr>
+                      <OfficialTd>Garçons</OfficialTd>
+                      <OfficialTd center>{summaryCounts.boys}</OfficialTd>
+                      <OfficialTd center>{summaryCounts.boysRep}</OfficialTd>
+                      <OfficialTd center>{summaryCounts.boysAff}</OfficialTd>
                       <OfficialTd center>{summaryCounts.boysNonAff}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.totalNonAff}</OfficialTd>
+                    </tr>
+                    <tr>
+                      <OfficialTd strong>Total</OfficialTd>
+                      <OfficialTd center strong>{summaryCounts.total}</OfficialTd>
+                      <OfficialTd center strong>{summaryCounts.totalRep}</OfficialTd>
+                      <OfficialTd center strong>{summaryCounts.totalAff}</OfficialTd>
+                      <OfficialTd center strong>{summaryCounts.totalNonAff}</OfficialTd>
                     </tr>
                   </tbody>
                 </table>
@@ -3113,6 +3105,9 @@ function LegacyConseilClassePage() {
                     </table>
                   </div>
 
+                </div>
+              </div>
+              <div className="mt-3">
                   <div>
                     <OfficialBand>Avertissements et sanctions</OfficialBand>
                     <table className="pv-grid-table mt-1 pv-mini">
@@ -3140,7 +3135,6 @@ function LegacyConseilClassePage() {
                       </tbody>
                     </table>
                   </div>
-                </div>
               </div>
 
               <BrandFooter />
