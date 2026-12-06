@@ -352,9 +352,9 @@ test("un clic sur la synthèse consolidée sélectionne la discipline et tous se
     assert.ok(button, "Missing component must have a creation button");
     return button.split(">")[0];
   };
-  assert.doesNotMatch(columnButton(), /\bdisabled\b/, "A unique assigned teacher is sufficient");
+  assert.doesNotMatch(columnButton(), /\sdisabled(?:=""|(?=\s|$))/, "A unique assigned teacher is sufficient");
   states[7].push({ subject: { id: "inst-subject", name: "Français" }, teacher: { id: "other", display_name: "Autre professeur" } });
-  assert.match(columnButton(), /\bdisabled\b/, "Multiple assigned teachers require an explicit choice");
+  assert.match(columnButton(), /\sdisabled(?:=""|(?=\s|$))/, "Multiple assigned teachers require an explicit choice");
 });
 
 
