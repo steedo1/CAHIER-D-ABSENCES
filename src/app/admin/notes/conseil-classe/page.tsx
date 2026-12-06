@@ -6,6 +6,7 @@ import { useBilingualCorrespondentMode } from "@/hooks/useBilingualCorrespondent
 
 
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Printer, RefreshCw, FileText, X } from "lucide-react";
 import EducationScopeFilter from "@/components/admin/EducationScopeFilter";
 import {
@@ -967,6 +968,18 @@ function councilSeriesOptions(classTrack: string | null | undefined): string[] {
   return [];
 }
 
+function possibleCouncilSeries(cls: ClassRow | undefined): string[] {
+  if (!cls) return [];
+  const explicit = councilSeriesOptions(cls.official_track_code);
+  if (explicit.length) return explicit;
+  const candidates = [cls.level, cls.label, cls.name].map(value => normalizePlainText(value).replace(/[\s.-]/g, ""));
+  if (candidates.some(value => /^(1a|1erea|1rea|premierea)([12])?$/.test(value))) return ["1ereA1", "1ereA2"];
+  if (candidates.some(value => /^(ta|tlea|terminalea)([12])?$/.test(value))) return ["tleA1", "tleA2"];
+  return [];
+}
+
+type CouncilSeriesRoster = { classId: string; tracks: Record<string, string | null>; error?: string };
+
 function filterCouncilSeries(bulletin: BulletinResponse, series: string): BulletinResponse {
   if (!series) return bulletin;
   return {
@@ -1019,6 +1032,7 @@ function LegacyConseilClassePage() {
     useState<EducationScopeValue>(DEFAULT_EDUCATION_SCOPE);
   const selectedClassId = educationScope.classId;
   const [selectedCouncilSeries, setSelectedCouncilSeries] = useState("");
+  const [councilSeriesRoster, setCouncilSeriesRoster] = useState<CouncilSeriesRoster | null>(null);
 
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -1056,10 +1070,42 @@ function LegacyConseilClassePage() {
     () => Boolean(conductSummary?.is_csca) || isCscaInstitution(institution),
     [conductSummary?.is_csca, institution]
   );
+  // Détecter les cohortes réellement inscrites, indépendamment de l'établissement.
+  const candidateSeries = useMemo(() => possibleCouncilSeries(classes.find(c => c.id === selectedClassId)), [classes, selectedClassId]);
+  const rosterReady = councilSeriesRoster?.classId === selectedClassId;
+  const seriesRosterLoading = candidateSeries.length > 0 && !rosterReady;
+  const seriesRosterError = candidateSeries.length > 0 && rosterReady ? councilSeriesRoster?.error : undefined;
   const councilSeriesChoices = useMemo(() => {
-    const cls = classes.find(c => c.id === selectedClassId);
-    return isCscaSchool ? councilSeriesOptions(cls?.official_track_code) : [];
-  }, [classes, selectedClassId, isCscaSchool]);
+    if (!rosterReady || councilSeriesRoster?.error) return [];
+    const tracks = new Set(Object.values(councilSeriesRoster?.tracks ?? {}));
+    const present = candidateSeries.filter(track => tracks.has(track));
+    return present.length > 1 ? present : [];
+  }, [rosterReady, councilSeriesRoster, candidateSeries]);
+
+  useEffect(() => {
+    if (!selectedClassId || !candidateSeries.length) {
+      setCouncilSeriesRoster(null);
+      return;
+    }
+    const controller = new AbortController();
+    const classId = selectedClassId;
+    setCouncilSeriesRoster(null);
+    (async () => {
+      try {
+        const res = await fetch(`/api/admin/classes/${encodeURIComponent(classId)}/roster?academic_year=all`, { cache: "no-store", signal: controller.signal });
+        const data = await res.json();
+        if (!res.ok || !data?.ok || !Array.isArray(data.students)) throw new Error("Effectif pédagogique indisponible.");
+        const tracks: Record<string, string | null> = {};
+        for (const student of data.students) {
+          if (student?.id) tracks[String(student.id)] = student.official_track_code || null;
+        }
+        if (!controller.signal.aborted) setCouncilSeriesRoster({ classId, tracks });
+      } catch {
+        if (!controller.signal.aborted) setCouncilSeriesRoster({ classId, tracks: {}, error: "Impossible de vérifier les séries. Sélectionnez de nouveau la classe." });
+      }
+    })();
+    return () => controller.abort();
+  }, [selectedClassId, candidateSeries]);
 
   function resetCouncilPreview() {
     setActiveStudentIds([]);
@@ -1305,6 +1351,10 @@ function LegacyConseilClassePage() {
       setErrorMsg("Veuillez sélectionner une classe.");
       return;
     }
+    if (seriesRosterLoading || seriesRosterError) {
+      setErrorMsg(seriesRosterError || "Vérification des séries pédagogiques en cours.");
+      return;
+    }
     if (councilSeriesChoices.length > 0 && !councilSeriesChoices.includes(selectedCouncilSeries)) {
       setErrorMsg("Veuillez sélectionner la série pédagogique A1 ou A2.");
       return;
@@ -1358,14 +1408,21 @@ function LegacyConseilClassePage() {
       if (!rawBulletin.ok) throw new Error("Réponse bulletin invalide.");
 
       const activeBulletin = filterBulletinByActiveStudents(rawBulletin, activeIdsForClass);
-      const requiredSeries = rawBulletin.is_csca || isCscaSchool
-        ? councilSeriesOptions(rawBulletin.class?.official_track_code || classes.find(c => c.id === selectedClassId)?.official_track_code)
-        : [];
+      const requiredSeries = councilSeriesChoices;
+      // Les effectifs réels du roster commandent la séparation, pas la configuration par défaut.
+      // L'API doit également fournir la série individuelle pour garantir le bon barème.
+      if (requiredSeries.length && !councilSeriesOptions(rawBulletin.class?.official_track_code).length) {
+        throw new Error("Configurez la série officielle de la classe avant de générer les procès-verbaux A1/A2.");
+      }
       if (requiredSeries.length && !requiredSeries.includes(selectedCouncilSeries)) {
         throw new Error("Veuillez sélectionner une série pédagogique A1 ou A2 avant de générer le procès-verbal.");
       }
       const series = requiredSeries.length ? selectedCouncilSeries : "";
-      if (series && activeBulletin.items.some(item => !requiredSeries.includes(item.ranking_series || item.official_track_code || ""))) {
+      if (series && activeBulletin.items.some(item => {
+        const actual = councilSeriesRoster?.tracks[item.student_id];
+        const calculated = item.ranking_series || item.official_track_code;
+        return !actual || !requiredSeries.includes(actual) || actual !== calculated;
+      })) {
         throw new Error("La série de certains élèves n'est pas renseignée. Vérifiez la liste des classes.");
       }
       const json = filterCouncilSeries(activeBulletin, series);
@@ -1731,12 +1788,14 @@ function LegacyConseilClassePage() {
   // Les moyennes officielles du bulletin et la liste des membres du conseil restent intactes.
   const disciplineStats = useMemo(() => {
     const level = normalizePlainText(bulletinRaw?.class?.bulletin_level || bulletinRaw?.class?.level);
-    if (!(bulletinRaw?.is_csca || isCscaSchool) || !/^[3456](e|eme)?$/.test(level)) return subjectStats;
+    if (!/^[3456](e|eme)?$/.test(level)) return subjectStats;
     return subjectStats.map(stat => {
       if (normalizePlainText(stat.subject_name) !== "francais") return stat;
       const component = bulletinRaw?.subject_components?.find(comp =>
         comp.subject_id === stat.subject_id &&
         normalizePlainText(comp.label) === "composition francaise");
+      // Un établissement sans cette sous-matière conserve son français habituel.
+      if (!component) return stat;
       const values = councilRows.flatMap(row => {
         const value = component
           ? row.per_subject_components?.find(comp => comp.subject_id === stat.subject_id && comp.component_id === component.id)?.avg20
@@ -1754,7 +1813,7 @@ function LegacyConseilClassePage() {
         lt85: values.filter(v => v < 8.5).length,
       };
     });
-  }, [bulletinRaw, isCscaSchool, subjectStats, councilRows]);
+  }, [bulletinRaw, subjectStats, councilRows]);
 
   const councilTeacherRows = useMemo(() => {
     const grouped = new Map<
@@ -2414,228 +2473,98 @@ function LegacyConseilClassePage() {
     <>
       <style jsx global>{`
         :root {
-          --pv-ink: #0f274f;
-          --pv-grid: #9fb0c8;
-          --pv-head: #dfe6ef;
-          --pv-band: #6e809d;
+          --pv-ink: #132945;
+          --pv-accent: #ef8b23;
+          --pv-grid: #d4dce7;
+          --pv-head: #eef3f8;
+          --pv-band: #132945;
           --pv-soft: #f6f8fb;
         }
-
-        .pv-screen-wrap {
-          max-width: 1200px;
-          margin: 0 auto;
-          padding: 16px;
-        }
-
+        .pv-screen-wrap { max-width: 1200px; margin: 0 auto; padding: 16px; }
+        .pv-document { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; }
         .pv-page {
-          width: 210mm;
-          min-height: 297mm;
-          padding: 4mm 7mm 7mm;
-          box-sizing: border-box;
-          background: #fff;
-          color: #10233f;
-          font-family: Arial, Helvetica, sans-serif;
-          box-shadow: 0 10px 30px rgba(15, 39, 79, 0.12);
-          page-break-after: always;
-          break-after: page;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .pv-page:last-of-type {
-          page-break-after: auto;
-          break-after: auto;
-        }
-
-        .pv-page.compact {
-          padding-top: 4mm;
-        }
-
-        .pv-brand-footer {
-          margin-top: auto;
-          padding-top: 6px;
-          border-top: 1px solid #b7c3d4;
-          text-align: center;
-          color: #0f274f;
-          font-size: 9px;
-          line-height: 1.25;
-          letter-spacing: 0.02em;
-        }
-
-        .pv-brand-footer strong {
-          display: block;
-          font-size: 10px;
-          letter-spacing: 0.08em;
-        }
-
-        .pv-members-page {
-          page-break-before: always;
-          break-before: page;
-        }
-
-        .pv-members-table,
-        .pv-members-table tr,
-        .pv-members-table td,
-        .pv-members-table th {
-          page-break-inside: avoid;
-          break-inside: avoid;
-        }
-
-        .pv-members-table td {
-          padding-top: 3px;
-          padding-bottom: 3px;
-        }
-
-        .pv-emargement-line {
-          min-height: 24px;
-          display: flex;
-          align-items: flex-end;
-        }
-
-        .pv-signature-zone {
-          page-break-inside: avoid;
-          break-inside: avoid;
-        }
-
-        .pv-grid-table {
-          width: 100%;
-          border-collapse: collapse;
-          table-layout: fixed;
-          font-size: 11px;
-        }
-
-        .pv-grid-table th,
-        .pv-grid-table td {
-          border: 1px solid var(--pv-grid);
-          padding: 4px 5px;
-          vertical-align: middle;
-          word-break: break-word;
-          overflow-wrap: anywhere;
-        }
-
-        .pv-grid-table th {
-          background: var(--pv-head);
-          text-align: center;
-          font-weight: 700;
-        }
-
-        .pv-band {
-          background: var(--pv-band);
-          color: #fff;
-          font-weight: 700;
-          padding: 5px 8px;
-          font-size: 12px;
-          text-transform: uppercase;
-          letter-spacing: 0.02em;
-        }
-
-        .pv-mini {
-          font-size: 10px;
-        }
-
-        .pv-xs {
-          font-size: 9.5px;
-        }
-
-        .pv-center {
-          text-align: center;
-        }
-
-        .pv-right {
-          text-align: right;
-        }
-
-        .pv-ruled {
-          min-height: 126px;
-          border: 1px solid var(--pv-grid);
-          background:
-            linear-gradient(#ffffff, #ffffff) padding-box,
-            repeating-linear-gradient(
-              to bottom,
-              transparent 0,
-              transparent 23px,
-              #d3dae5 23px,
-              #d3dae5 24px
-            );
-        }
-
-        .pv-sign-empty {
-          min-height: 120px;
-        }
-
-        .pv-line-field {
-          min-height: 28px;
-          border-bottom: 1px solid #7e8ea8;
-        }
-
-        .pv-manual-lines {
-          display: flex;
-          flex-direction: column;
-          gap: 14px;
-        }
-
-        .pv-manual-lines > div {
-          border-bottom: 1px solid #8fa1ba;
-          min-height: 18px;
-        }
-
-        .preview-overlay {
-          background: #dfe3ea;
-        }
-
-        .preview-overlay .pv-page {
+          width: 210mm; min-height: 297mm; padding: 10mm;
+          box-sizing: border-box; background: #fff; color: #18263a;
+          font-family: Arial, Helvetica, sans-serif; font-size: 11px; line-height: 1.35;
+          box-shadow: 0 8px 30px #1329451c;
           margin: 0 auto;
         }
-
+        .pv-header { border-bottom: 1px solid var(--pv-grid); padding-bottom: 8px; }
+        .pv-title {
+          margin-top: 10px; padding: 8px 10px; background: var(--pv-soft);
+          border-left: 4px solid var(--pv-accent); color: var(--pv-ink);
+          font-size: 15px; font-weight: 800; line-height: 1.3; text-align: center;
+        }
+        .pv-brand-footer {
+          margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--pv-grid);
+          text-align: center; color: #657386; font-size: 9px; line-height: 1.35;
+          break-inside: avoid; page-break-inside: avoid;
+        }
+        .pv-brand-footer strong { display: block; color: var(--pv-ink); font-size: 10px; letter-spacing: .05em; }
+        .pv-brand-footer strong span { color: var(--pv-accent); }
+        .pv-grid-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 11px; }
+        .pv-grid-table th, .pv-grid-table td {
+          border: 1px solid var(--pv-grid); padding: 5px 5px; vertical-align: middle;
+          word-break: normal; overflow-wrap: break-word; line-height: 1.3;
+          font-variant-numeric: tabular-nums;
+        }
+        .pv-grid-table th { background: var(--pv-head); color: var(--pv-ink); text-align: center; font-weight: 700; }
+        .pv-grid-table tbody tr:nth-child(even) { background: #f8fafc; }
+        .pv-grid-table thead { display: table-header-group; }
+        .pv-grid-table tr { break-inside: avoid; page-break-inside: avoid; }
+        .pv-grid-table thead th { overflow-wrap: normal; }
+        .pv-band {
+          background: transparent; color: var(--pv-band); font-weight: 800;
+          padding: 5px 8px; font-size: 12px; text-transform: uppercase;
+          letter-spacing: .025em; border-left: 3px solid var(--pv-accent);
+          border-bottom: 1px solid var(--pv-grid);
+          break-after: avoid; page-break-after: avoid;
+        }
+        .pv-mini { font-size: 10.5px; }
+        .pv-xs { font-size: 10px; }
+        .pv-center { text-align: center; }
+        .pv-right { text-align: right; }
+        .pv-summary-grid { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 12px; align-items: start; }
+        .pv-summary-grid > div { min-width: 0; }
+        .pv-ruled {
+          min-height: 126px; border: 1px solid var(--pv-grid); white-space: pre-wrap;
+          overflow-wrap: break-word; background: #fff;
+        }
+        .pv-emargement-line { min-height: 26px; display: flex; align-items: flex-end; }
+        .pv-members-table td { padding-top: 5px; padding-bottom: 5px; }
+        .pv-signature-zone { break-inside: avoid; page-break-inside: avoid; margin-top: 28px; }
+        .pv-sign-empty { min-height: 120px; }
+        .pv-line-field { min-height: 28px; border-bottom: 1px solid var(--pv-grid); }
+        .pv-manual-lines { display: flex; flex-direction: column; gap: 14px; }
+        .pv-manual-lines > div { border-bottom: 1px solid var(--pv-grid); min-height: 18px; }
+        .preview-overlay { background: #e2e8f1; }
         @media print {
-          @page {
-            size: A4 portrait;
-            margin: 0;
+          @page { size: A4 portrait; margin: 9mm 10mm; }
+          html, body {
+            margin: 0 !important; padding: 0 !important; height: auto !important;
+            overflow: visible !important; background: #fff !important;
+            -webkit-print-color-adjust: exact; print-color-adjust: exact;
           }
-
-          html,
-          body {
-            background: #fff !important;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
+          /* Le portail est un enfant direct de body : le reste de l'application
+             ne réserve aucune place sur la feuille imprimée. */
+          body:has(> .pv-print-root) > :not(.pv-print-root) { display: none !important; }
+          .pv-print-root {
+            position: static !important; inset: auto !important; overflow: visible !important;
+            display: block !important; padding: 0 !important; margin: 0 !important;
+            background: #fff !important; height: auto !important;
           }
-
-          body * {
-            visibility: hidden !important;
-          }
-
-          .preview-overlay,
-          .preview-overlay * {
-            visibility: visible !important;
-          }
-
-          .preview-overlay {
-            position: static !important;
-            inset: auto !important;
-            overflow: visible !important;
-            background: transparent !important;
-            padding: 0 !important;
-          }
-
-          .preview-actions,
-          .screen-only {
-            display: none !important;
-          }
-
+          .preview-actions, .screen-only { display: none !important; }
+          .pv-document { display: block !important; margin: 0 !important; padding: 0 !important; }
           .pv-page {
-            box-shadow: none !important;
-            margin: 0 auto !important;
-            width: 210mm !important;
-            min-height: 297mm !important;
-            padding-top: 4mm !important;
-            page-break-after: always;
-            break-after: page;
+            display: block !important; width: auto !important; min-height: 0 !important;
+            height: auto !important; padding: 0 !important; margin: 0 !important;
+            box-shadow: none !important; break-after: auto; page-break-after: auto;
           }
-
-          .pv-page:last-of-type {
-            page-break-after: auto;
-            break-after: auto;
-          }
+          .pv-page + .pv-page { break-before: page; page-break-before: always; }
+          .pv-grid-table { break-inside: auto; }
+          .pv-header, .pv-signature-zone { break-inside: avoid; page-break-inside: avoid; }
+          .pv-summary-grid { break-inside: avoid; page-break-inside: avoid; }
+          .pv-summary-grid > div { break-inside: avoid; page-break-inside: avoid; }
         }
       `}</style>
 
@@ -2685,6 +2614,8 @@ function LegacyConseilClassePage() {
           />
 
           <div className="mt-4 grid gap-3 md:grid-cols-6">
+            {seriesRosterLoading && <p className="md:col-span-2 text-sm text-slate-500">Vérification des séries pédagogiques…</p>}
+            {seriesRosterError && <p role="alert" className="md:col-span-2 text-sm text-rose-700">{seriesRosterError}</p>}
             {councilSeriesChoices.length > 0 && (
               <div className="md:col-span-2">
                 <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Classe pédagogique</label>
@@ -2747,7 +2678,7 @@ function LegacyConseilClassePage() {
             </div>
 
             <div className="md:col-span-2 flex items-end">
-              <Button type="button" className="w-full" onClick={handleLoadCouncilData} disabled={loading || !selectedClassId || !dateFrom || !dateTo || (councilSeriesChoices.length > 0 && !selectedCouncilSeries)}>
+              <Button type="button" className="w-full" onClick={handleLoadCouncilData} disabled={loading || !selectedClassId || !dateFrom || !dateTo || seriesRosterLoading || Boolean(seriesRosterError) || (councilSeriesChoices.length > 0 && !selectedCouncilSeries)}>
                 {loading ? "Chargement…" : "Charger le procès-verbal"}
               </Button>
             </div>
@@ -2973,8 +2904,8 @@ function LegacyConseilClassePage() {
         </div>
       </div>
 
-      {previewOpen && bulletinRaw && councilRows.length > 0 ? (
-        <div className="preview-overlay fixed inset-0 z-[80] overflow-y-auto p-2 md:p-6">
+      {previewOpen && bulletinRaw && councilRows.length > 0 && typeof document !== "undefined" ? createPortal(
+        <div className="pv-print-root preview-overlay fixed inset-0 z-[80] overflow-auto p-2 md:p-6">
           <div className="preview-actions sticky top-2 z-10 mb-3 flex justify-end gap-2">
             <Button variant="ghost" type="button" onClick={() => setPreviewOpen(false)}>
               <X className="h-4 w-4" />
@@ -2990,12 +2921,12 @@ function LegacyConseilClassePage() {
             </Button>
           </div>
 
-          <div className="flex flex-col gap-4 pb-8">
+          <div className="pv-document">
             <div className="pv-page">
               <OfficialHeader
                 institution={institution}
                 classLabel={currentClassLabel}
-                title={`PROCES VERBAL DU CONSEIL DE LA CLASSE DE ${String(currentClassLabel || "").toUpperCase()}`}
+                title={`PROCÈS-VERBAL DU CONSEIL DE LA CLASSE DE ${String(currentClassLabel || "").toUpperCase()}`}
               />
 
               <div className="mt-2 grid grid-cols-3 gap-3 text-[11px]">
@@ -3017,38 +2948,31 @@ function LegacyConseilClassePage() {
               <div className="mt-3">
                 <OfficialBand>Compte rendu</OfficialBand>
                 <table className="pv-grid-table mt-1 pv-mini">
-                  <thead>
-                    <tr>
-                      <th></th>
-                      <th>Filles</th>
-                      <th>Garçons</th>
-                      <th>Total</th>
-                      <th>Filles Red.</th>
-                      <th>Garçons Red.</th>
-                      <th>Total Red.</th>
-                      <th>Filles Aff.</th>
-                      <th>Garçons Aff.</th>
-                      <th>Total Aff.</th>
-                      <th>Filles N. Aff.</th>
-                      <th>Garçons N. Aff.</th>
-                      <th>Total N. Aff.</th>
-                    </tr>
-                  </thead>
+                  <thead><tr>
+                    <th style={{ width: "24%" }}>Effectifs</th>
+                    <th>Inscrits</th><th>Redoublants</th><th>Affectés</th><th>Non affectés</th>
+                  </tr></thead>
                   <tbody>
                     <tr>
-                      <OfficialTd strong>Total</OfficialTd>
+                      <OfficialTd>Filles</OfficialTd>
                       <OfficialTd center>{summaryCounts.girls}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.boys}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.total}</OfficialTd>
                       <OfficialTd center>{summaryCounts.girlsRep}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.boysRep}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.totalRep}</OfficialTd>
                       <OfficialTd center>{summaryCounts.girlsAff}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.boysAff}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.totalAff}</OfficialTd>
                       <OfficialTd center>{summaryCounts.girlsNonAff}</OfficialTd>
+                    </tr>
+                    <tr>
+                      <OfficialTd>Garçons</OfficialTd>
+                      <OfficialTd center>{summaryCounts.boys}</OfficialTd>
+                      <OfficialTd center>{summaryCounts.boysRep}</OfficialTd>
+                      <OfficialTd center>{summaryCounts.boysAff}</OfficialTd>
                       <OfficialTd center>{summaryCounts.boysNonAff}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.totalNonAff}</OfficialTd>
+                    </tr>
+                    <tr>
+                      <OfficialTd strong>Total</OfficialTd>
+                      <OfficialTd center strong>{summaryCounts.total}</OfficialTd>
+                      <OfficialTd center strong>{summaryCounts.totalRep}</OfficialTd>
+                      <OfficialTd center strong>{summaryCounts.totalAff}</OfficialTd>
+                      <OfficialTd center strong>{summaryCounts.totalNonAff}</OfficialTd>
                     </tr>
                   </tbody>
                 </table>
@@ -3088,13 +3012,13 @@ function LegacyConseilClassePage() {
                 </table>
               </div>
 
-              <div className="mt-3 grid grid-cols-[1.35fr_0.95fr] gap-3">
+              <div className="mt-3">
                 <div>
                   <OfficialBand>Statistiques de classe</OfficialBand>
                   <table className="pv-grid-table mt-1 pv-mini">
                     <thead>
                       <tr>
-                        <th rowSpan={2}>TOTAL</th>
+                        <th rowSpan={2}>Total</th>
                         <th rowSpan={2}>Classés</th>
                         <th colSpan={2}>Moy ≥ 10</th>
                         <th colSpan={2}>10 &gt; M ≥ 8,5</th>
@@ -3131,7 +3055,9 @@ function LegacyConseilClassePage() {
                   </table>
                 </div>
 
-                <div className="flex flex-col gap-3">
+              </div>
+              <div className="mt-3 pv-summary-grid">
+                <div>
                   <div>
                     <OfficialBand>Les 3 premiers — {currentPeriodLabel}</OfficialBand>
                     <table className="pv-grid-table mt-1 pv-mini">
@@ -3160,6 +3086,8 @@ function LegacyConseilClassePage() {
                     </table>
                   </div>
 
+                </div>
+                <div className="flex flex-col gap-3">
                   <div>
                     <OfficialBand>Distinctions</OfficialBand>
                     <table className="pv-grid-table mt-1 pv-mini">
@@ -3177,6 +3105,9 @@ function LegacyConseilClassePage() {
                     </table>
                   </div>
 
+                </div>
+              </div>
+              <div className="mt-3">
                   <div>
                     <OfficialBand>Avertissements et sanctions</OfficialBand>
                     <table className="pv-grid-table mt-1 pv-mini">
@@ -3204,13 +3135,13 @@ function LegacyConseilClassePage() {
                       </tbody>
                     </table>
                   </div>
-                </div>
               </div>
 
               <BrandFooter />
             </div>
 
             <div className="pv-page compact">
+              <div className="pv-title mb-3">STATISTIQUES ET ANALYSE — {currentClassLabel.toUpperCase()}</div>
               <OfficialBand>Statistiques par discipline</OfficialBand>
               <table className="pv-grid-table mt-1 pv-mini">
                 <thead>
@@ -3480,7 +3411,7 @@ function LegacyConseilClassePage() {
               </div>
             ) : null}
           </div>
-        </div>
+        </div>, document.body
       ) : null}
     </>
   );
@@ -3512,21 +3443,21 @@ function OfficialHeader({
     .filter(Boolean);
 
   return (
-    <div className="border border-[#9fb0c8] bg-white px-3 py-2">
-      <div className="grid grid-cols-[1fr_126px_1fr] items-start gap-3">
-        <div className="text-[9.5px] leading-4 text-[#10233f]">
+    <div className="pv-header bg-white">
+      <div className="grid grid-cols-[1fr_86px_1fr] items-start gap-3">
+        <div className="text-[9.5px] leading-4 text-[#18263a]">
           <div className="font-bold uppercase">
             {institution?.country_name || "République de Côte d'Ivoire"}
           </div>
           <div>{institution?.country_motto || "Union - Discipline - Travail"}</div>
-          <div className="mt-1 h-[1px] w-20 bg-[#9fb0c8]" />
+          <div className="mt-1 h-[1px] w-20 bg-[#d4dce7]" />
           <div className="mt-1 uppercase">
             {institution?.institution_region || ""}
           </div>
         </div>
 
         <div className="flex flex-col items-center justify-start">
-          <div className="flex h-[70px] w-[70px] items-center justify-center overflow-hidden rounded-2xl border border-[#9fb0c8] bg-white p-1 shadow-sm">
+          <div className="flex h-[60px] w-[60px] items-center justify-center overflow-hidden bg-white p-1">
             {institution?.institution_logo_url ? (
               <img
                 src={institution.institution_logo_url}
@@ -3541,7 +3472,7 @@ function OfficialHeader({
           </div>
         </div>
 
-        <div className="text-right text-[9.5px] leading-4 text-[#10233f]">
+        <div className="text-right text-[9.5px] leading-4 text-[#18263a]">
           <div className="font-bold uppercase">
             {institution?.ministry_name || "Ministère de l'Éducation Nationale"}
           </div>
@@ -3555,7 +3486,7 @@ function OfficialHeader({
       </div>
 
       <div className="mt-1 text-center">
-        <div className="text-[14px] font-black uppercase leading-tight tracking-[0.03em] text-[#0f274f]">
+        <div className="text-[14px] font-black uppercase leading-tight tracking-[0.03em] text-[#132945]">
           {institutionName}
         </div>
 
@@ -3567,7 +3498,7 @@ function OfficialHeader({
 
       </div>
 
-      <h1 className="mt-2 border-y border-[#9fb0c8] bg-[#dfe6ef] py-1 text-center text-[15px] font-black uppercase tracking-[0.03em] text-[#0f274f]">
+      <h1 className="pv-title">
         {title}
       </h1>
     </div>
@@ -3577,7 +3508,8 @@ function OfficialHeader({
 function BrandFooter() {
   return (
     <div className="pv-brand-footer">
-      <strong>WWW.MON-CAHIER.COM</strong>
+      <strong>MON CAHIER <span>·</span> NEXA DIGITAL</strong>
+      <span>www.mon-cahier.com · </span>
       <span>La plateforme idéale pour une école connectée, l’école du futur.</span>
     </div>
   );
