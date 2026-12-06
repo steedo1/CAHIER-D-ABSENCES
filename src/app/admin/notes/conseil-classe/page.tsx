@@ -967,6 +967,18 @@ function councilSeriesOptions(classTrack: string | null | undefined): string[] {
   return [];
 }
 
+function possibleCouncilSeries(cls: ClassRow | undefined): string[] {
+  if (!cls) return [];
+  const explicit = councilSeriesOptions(cls.official_track_code);
+  if (explicit.length) return explicit;
+  const candidates = [cls.level, cls.label, cls.name].map(value => normalizePlainText(value).replace(/[\s.-]/g, ""));
+  if (candidates.some(value => /^(1a|1erea|1rea|premierea)([12])?$/.test(value))) return ["1ereA1", "1ereA2"];
+  if (candidates.some(value => /^(ta|tlea|terminalea)([12])?$/.test(value))) return ["tleA1", "tleA2"];
+  return [];
+}
+
+type CouncilSeriesRoster = { classId: string; tracks: Record<string, string | null>; error?: string };
+
 function filterCouncilSeries(bulletin: BulletinResponse, series: string): BulletinResponse {
   if (!series) return bulletin;
   return {
@@ -1019,6 +1031,7 @@ function LegacyConseilClassePage() {
     useState<EducationScopeValue>(DEFAULT_EDUCATION_SCOPE);
   const selectedClassId = educationScope.classId;
   const [selectedCouncilSeries, setSelectedCouncilSeries] = useState("");
+  const [councilSeriesRoster, setCouncilSeriesRoster] = useState<CouncilSeriesRoster | null>(null);
 
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -1056,10 +1069,42 @@ function LegacyConseilClassePage() {
     () => Boolean(conductSummary?.is_csca) || isCscaInstitution(institution),
     [conductSummary?.is_csca, institution]
   );
+  // Détecter les cohortes réellement inscrites, indépendamment de l'établissement.
+  const candidateSeries = useMemo(() => possibleCouncilSeries(classes.find(c => c.id === selectedClassId)), [classes, selectedClassId]);
+  const rosterReady = councilSeriesRoster?.classId === selectedClassId;
+  const seriesRosterLoading = candidateSeries.length > 0 && !rosterReady;
+  const seriesRosterError = candidateSeries.length > 0 && rosterReady ? councilSeriesRoster?.error : undefined;
   const councilSeriesChoices = useMemo(() => {
-    const cls = classes.find(c => c.id === selectedClassId);
-    return isCscaSchool ? councilSeriesOptions(cls?.official_track_code) : [];
-  }, [classes, selectedClassId, isCscaSchool]);
+    if (!rosterReady || councilSeriesRoster?.error) return [];
+    const tracks = new Set(Object.values(councilSeriesRoster?.tracks ?? {}));
+    const present = candidateSeries.filter(track => tracks.has(track));
+    return present.length > 1 ? present : [];
+  }, [rosterReady, councilSeriesRoster, candidateSeries]);
+
+  useEffect(() => {
+    if (!selectedClassId || !candidateSeries.length) {
+      setCouncilSeriesRoster(null);
+      return;
+    }
+    const controller = new AbortController();
+    const classId = selectedClassId;
+    setCouncilSeriesRoster(null);
+    (async () => {
+      try {
+        const res = await fetch(`/api/admin/classes/${encodeURIComponent(classId)}/roster?academic_year=all`, { cache: "no-store", signal: controller.signal });
+        const data = await res.json();
+        if (!res.ok || !data?.ok || !Array.isArray(data.students)) throw new Error("Effectif pédagogique indisponible.");
+        const tracks: Record<string, string | null> = {};
+        for (const student of data.students) {
+          if (student?.id) tracks[String(student.id)] = student.official_track_code || null;
+        }
+        if (!controller.signal.aborted) setCouncilSeriesRoster({ classId, tracks });
+      } catch {
+        if (!controller.signal.aborted) setCouncilSeriesRoster({ classId, tracks: {}, error: "Impossible de vérifier les séries. Sélectionnez de nouveau la classe." });
+      }
+    })();
+    return () => controller.abort();
+  }, [selectedClassId, candidateSeries]);
 
   function resetCouncilPreview() {
     setActiveStudentIds([]);
@@ -1305,6 +1350,10 @@ function LegacyConseilClassePage() {
       setErrorMsg("Veuillez sélectionner une classe.");
       return;
     }
+    if (seriesRosterLoading || seriesRosterError) {
+      setErrorMsg(seriesRosterError || "Vérification des séries pédagogiques en cours.");
+      return;
+    }
     if (councilSeriesChoices.length > 0 && !councilSeriesChoices.includes(selectedCouncilSeries)) {
       setErrorMsg("Veuillez sélectionner la série pédagogique A1 ou A2.");
       return;
@@ -1358,14 +1407,21 @@ function LegacyConseilClassePage() {
       if (!rawBulletin.ok) throw new Error("Réponse bulletin invalide.");
 
       const activeBulletin = filterBulletinByActiveStudents(rawBulletin, activeIdsForClass);
-      const requiredSeries = rawBulletin.is_csca || isCscaSchool
-        ? councilSeriesOptions(rawBulletin.class?.official_track_code || classes.find(c => c.id === selectedClassId)?.official_track_code)
-        : [];
+      const requiredSeries = councilSeriesChoices;
+      // Les effectifs réels du roster commandent la séparation, pas la configuration par défaut.
+      // L'API doit également fournir la série individuelle pour garantir le bon barème.
+      if (requiredSeries.length && !councilSeriesOptions(rawBulletin.class?.official_track_code).length) {
+        throw new Error("Configurez la série officielle de la classe avant de générer les procès-verbaux A1/A2.");
+      }
       if (requiredSeries.length && !requiredSeries.includes(selectedCouncilSeries)) {
         throw new Error("Veuillez sélectionner une série pédagogique A1 ou A2 avant de générer le procès-verbal.");
       }
       const series = requiredSeries.length ? selectedCouncilSeries : "";
-      if (series && activeBulletin.items.some(item => !requiredSeries.includes(item.ranking_series || item.official_track_code || ""))) {
+      if (series && activeBulletin.items.some(item => {
+        const actual = councilSeriesRoster?.tracks[item.student_id];
+        const calculated = item.ranking_series || item.official_track_code;
+        return !actual || !requiredSeries.includes(actual) || actual !== calculated;
+      })) {
         throw new Error("La série de certains élèves n'est pas renseignée. Vérifiez la liste des classes.");
       }
       const json = filterCouncilSeries(activeBulletin, series);
@@ -1731,12 +1787,14 @@ function LegacyConseilClassePage() {
   // Les moyennes officielles du bulletin et la liste des membres du conseil restent intactes.
   const disciplineStats = useMemo(() => {
     const level = normalizePlainText(bulletinRaw?.class?.bulletin_level || bulletinRaw?.class?.level);
-    if (!(bulletinRaw?.is_csca || isCscaSchool) || !/^[3456](e|eme)?$/.test(level)) return subjectStats;
+    if (!/^[3456](e|eme)?$/.test(level)) return subjectStats;
     return subjectStats.map(stat => {
       if (normalizePlainText(stat.subject_name) !== "francais") return stat;
       const component = bulletinRaw?.subject_components?.find(comp =>
         comp.subject_id === stat.subject_id &&
         normalizePlainText(comp.label) === "composition francaise");
+      // Un établissement sans cette sous-matière conserve son français habituel.
+      if (!component) return stat;
       const values = councilRows.flatMap(row => {
         const value = component
           ? row.per_subject_components?.find(comp => comp.subject_id === stat.subject_id && comp.component_id === component.id)?.avg20
@@ -1754,7 +1812,7 @@ function LegacyConseilClassePage() {
         lt85: values.filter(v => v < 8.5).length,
       };
     });
-  }, [bulletinRaw, isCscaSchool, subjectStats, councilRows]);
+  }, [bulletinRaw, subjectStats, councilRows]);
 
   const councilTeacherRows = useMemo(() => {
     const grouped = new Map<
@@ -2685,6 +2743,8 @@ function LegacyConseilClassePage() {
           />
 
           <div className="mt-4 grid gap-3 md:grid-cols-6">
+            {seriesRosterLoading && <p className="md:col-span-2 text-sm text-slate-500">Vérification des séries pédagogiques…</p>}
+            {seriesRosterError && <p role="alert" className="md:col-span-2 text-sm text-rose-700">{seriesRosterError}</p>}
             {councilSeriesChoices.length > 0 && (
               <div className="md:col-span-2">
                 <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Classe pédagogique</label>
@@ -2747,7 +2807,7 @@ function LegacyConseilClassePage() {
             </div>
 
             <div className="md:col-span-2 flex items-end">
-              <Button type="button" className="w-full" onClick={handleLoadCouncilData} disabled={loading || !selectedClassId || !dateFrom || !dateTo || (councilSeriesChoices.length > 0 && !selectedCouncilSeries)}>
+              <Button type="button" className="w-full" onClick={handleLoadCouncilData} disabled={loading || !selectedClassId || !dateFrom || !dateTo || seriesRosterLoading || Boolean(seriesRosterError) || (councilSeriesChoices.length > 0 && !selectedCouncilSeries)}>
                 {loading ? "Chargement…" : "Charger le procès-verbal"}
               </Button>
             </div>
