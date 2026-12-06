@@ -1,0 +1,22 @@
+name: Class list PDF pagination
+on:
+  pull_request:
+    branches: [migration-render-test-20261021]
+    paths:
+      - 'src/lib/class-list-download.ts'
+      - 'test/class-list-download-pagination.test.mjs'
+      - '.github/workflows/class-list-download-pagination.yml'
+permissions:
+  contents: read
+jobs:
+  real-pdf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx --test test/class-list-download-pagination.test.mjs
