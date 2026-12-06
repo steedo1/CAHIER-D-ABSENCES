@@ -380,6 +380,12 @@ export default function ClassListPrintPage() {
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showCorrections, setShowCorrections] = useState(false);
+  const [customPrint, setCustomPrint] = useState(false);
+  const [noteCount, setNoteCount] = useState(4);
+  const [showAverage, setShowAverage] = useState(true);
+  const [showRank, setShowRank] = useState(true);
+  const [showMatricule, setShowMatricule] = useState(false);
+  const [printOrientation, setPrintOrientation] = useState<"portrait" | "landscape">("portrait");
   const [arabicNameEdits, setArabicNameEdits] = useState<Record<string, string>>({});
   const [showArabicNames, setShowArabicNames] = useState(false);
   const arabicNamesPanel = useRef<HTMLElement | null>(null);
@@ -581,8 +587,16 @@ export default function ClassListPrintPage() {
   );
 
   const primaryList = data?.school_cycle === "primary";
+  const customized = customPrint && !primaryList && !arabicList;
+  const landscape = primaryList || (customized && printOrientation === "landscape");
   const noteColumns = primaryList ? data?.mark_subjects || [] :
-    [1, 2, 3, 4].map(index => ({ id: String(index), name: `Note ${index}`, shortName: `Note ${index}`, denominator: null }));
+    Array.from({ length: customized ? noteCount : 4 }, (_, n) => {
+      const index = n + 1;
+      return { id: String(index), name: `Note ${index}`, shortName: customized ? `N${index}` : `Note ${index}`, denominator: null };
+    });
+  const printedColumnCount = (customized ? 2 + Number(showMatricule) + Number(showAverage) + Number(showRank) : 7) + noteColumns.length;
+  const noteWidth = landscape ? "16mm" : "11mm";
+  const customPageCapacity = 30;
   // Au primaire, privilégier des cases suffisamment hautes pour écrire
   // les notes à la main plutôt qu'une feuille compacte illisible.
   // Exemple : 40 élèves -> 20 au recto + 20 au verso.
@@ -597,6 +611,7 @@ export default function ClassListPrintPage() {
   );
   const studentsPerSheet = primaryList
     ? Math.max(1, Math.ceil(printedStudents.length / primaryPageCount))
+    : customized ? Math.max(1, Math.ceil(printedStudents.length / Math.max(1, Math.ceil(printedStudents.length / customPageCapacity))))
     : printedStudents.length > 45 && printedStudents.length <= 90
       ? Math.ceil(printedStudents.length / 2)
       : 45;
@@ -909,8 +924,8 @@ export default function ClassListPrintPage() {
            La règle @page sans nom est aussi reconnue par Chrome Android.
            Secondaire et maternelle conservent strictement A4 portrait. */
         @page {
-          size: ${primaryList ? "A4 landscape" : "A4 portrait"};
-          margin: ${primaryList ? "6mm" : "8mm"};
+          size: ${customized ? (landscape ? "A4 landscape" : "A4 portrait") : (primaryList ? "A4 landscape" : "A4 portrait")};
+          margin: ${primaryList || customized ? "6mm" : "8mm"};
         }
 
         .class-list-sheet {
@@ -1104,6 +1119,31 @@ export default function ClassListPrintPage() {
         .roster-table .col-sex, .roster-table .col-red { width: 5%; text-align: center; }
         .roster-table .col-note { width: 4.6%; text-align: center; white-space: nowrap; }
 
+        .custom-class-list .class-list-sheet { box-sizing: border-box; max-width: ${landscape ? "1123px" : "794px"}; }
+        .custom-class-list .roster-table .col-no { width: 7mm; }
+        .custom-class-list .roster-table .col-matricule { width: 22mm; white-space: normal; overflow-wrap: anywhere; }
+        .custom-class-list .roster-table .col-name { width: auto; white-space: normal; overflow-wrap: anywhere; }
+        .custom-class-list .roster-table .col-note { width: ${noteWidth}; }
+        .custom-class-list .roster-table .col-average { width: ${landscape ? "18mm" : "14mm"}; text-align: center; }
+        .custom-class-list .roster-table .col-rank { width: ${landscape ? "14mm" : "10mm"}; text-align: center; }
+        @media screen and (max-width: 800px) {
+          .custom-class-list { overflow-x: auto; }
+          .custom-class-list .class-list-sheet { min-width: ${landscape ? "1050px" : "750px"}; }
+        }
+        @media print {
+          body .class-list-print-root.custom-class-list .official-header { gap: 1mm 3mm !important; margin-bottom: 1mm !important; }
+          body .class-list-print-root.custom-class-list .school-logo { width: 10mm !important; height: 10mm !important; }
+          body .class-list-print-root.custom-class-list .school-meta { font-size: 9px !important; line-height: 1.15 !important; }
+          body .class-list-print-root.custom-class-list .list-title { font-size: 13px !important; padding: 0.7mm 2mm !important; }
+          body .class-list-print-root.custom-class-list .staff-line { margin: 1mm 0 1.5mm !important; padding: 0.7mm 1mm !important; font-size: 9px !important; }
+          body .class-list-print-root.custom-class-list .roster-table thead th { height: 6mm !important; font-size: 9px !important; white-space: normal !important; padding: 0.2mm !important; }
+          body .class-list-print-root.custom-class-list .roster-table tbody tr { height: ${landscape ? "4.5mm" : "6.5mm"} !important; }
+          body .class-list-print-root.custom-class-list .roster-table tbody td { padding: 0.25mm 0.5mm !important; }
+          body .class-list-print-root.custom-class-list .roster-table tbody .col-name { white-space: normal !important; overflow-wrap: anywhere !important; font-size: 12px !important; line-height: 1.1 !important; }
+          body .class-list-print-root.custom-class-list .roster-table tbody .col-matricule { white-space: normal !important; overflow-wrap: anywhere !important; font-size: 10px !important; }
+          body .class-list-print-root.custom-class-list .sheet-footer { margin-top: 1.5mm !important; padding-top: 0.7mm !important; }
+        }
+
         .sheet-footer {
           display: grid;
           grid-template-columns: 1fr 1.45fr 1fr;
@@ -1150,7 +1190,7 @@ export default function ClassListPrintPage() {
           <div className="text-sm text-slate-600">
             Vérifiez l’éducateur et les informations d’identité utiles, puis
             exportez en PDF. {primaryList ? "Les colonnes portent les matières de la classe pour la saisie des notes sur papier."
-              : "Les colonnes Note1 à Note4 restent volontairement vides pour la saisie manuelle des notes."}
+              : "Les colonnes de notes, moyenne et rang restent volontairement vides pour la saisie manuelle."}
           </div>
         </div>
 
@@ -1252,6 +1292,34 @@ export default function ClassListPrintPage() {
           </button>
         </div>
       </div>
+
+      {data && !primaryList && !arabicList ? (
+        <section className="screen-toolbar mx-auto mb-4 max-w-6xl rounded-2xl border bg-white p-4 shadow-sm">
+          <div className="font-semibold text-slate-900">Personnaliser la liste PDF</div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" aria-pressed={!customPrint} onClick={() => setCustomPrint(false)}
+              className={`rounded-lg border px-4 py-2 text-sm font-semibold ${!customPrint ? "bg-slate-900 text-white" : "bg-white text-slate-700"}`}>Liste classique</button>
+            <button type="button" aria-pressed={customPrint} onClick={() => setCustomPrint(true)}
+              className={`rounded-lg border px-4 py-2 text-sm font-semibold ${customPrint ? "bg-slate-900 text-white" : "bg-white text-slate-700"}`}>Liste personnalisée</button>
+          </div>
+          {customized ? <div className="mt-4 flex flex-wrap items-end gap-x-5 gap-y-3 text-sm">
+            <label className="flex flex-col gap-1 font-medium">Nombre de notes
+              <select value={noteCount} onChange={e => setNoteCount(Number(e.target.value))} className="rounded-lg border bg-white px-3 py-2">
+                {Array.from({length: 8}, (_, n) => <option key={n} value={n}>{n === 0 ? "Aucune note" : `${n} note${n > 1 ? "s" : ""}`}</option>)}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={showAverage} onChange={e => setShowAverage(e.target.checked)} /> Moyenne</label>
+            <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={showRank} onChange={e => setShowRank(e.target.checked)} /> Rang</label>
+            <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={showMatricule} onChange={e => setShowMatricule(e.target.checked)} /> Matricule</label>
+            <label className="flex flex-col gap-1 font-medium">Orientation A4
+              <select value={printOrientation} onChange={e => setPrintOrientation(e.target.value === "landscape" ? "landscape" : "portrait")} className="rounded-lg border bg-white px-3 py-2">
+                <option value="portrait">Portrait (vertical)</option><option value="landscape">Paysage (horizontal)</option>
+              </select>
+            </label>
+            <p className="w-full text-xs text-slate-600">Les cases sont vides pour écrire à la main. Le portrait privilégie la hauteur, le paysage la largeur. Vérifiez le nombre de pages dans l’aperçu avant impression. Le recto verso se choisit dans les réglages de l’imprimante.</p>
+          </div> : null}
+        </section>
+      ) : null}
 
       {newStudentMsg ? (
         <div className="screen-toolbar mx-auto mb-4 max-w-6xl rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm font-semibold text-sky-900 shadow-sm">
@@ -1770,7 +1838,7 @@ export default function ClassListPrintPage() {
           </button>
         </div>
       ) : data ? (
-        <section className={`class-list-print-root ${primaryList ? "primary-class-list" : ""} ${arabicList ? "arabic-class-list" : ""} ${data.institution.code === "E020684" ? "epc-dimbokro-class-list" : ""}`}>
+        <section className={`class-list-print-root ${primaryList ? "primary-class-list" : ""} ${arabicList ? "arabic-class-list" : ""} ${customized ? "custom-class-list" : ""} ${data.institution.code === "E020684" ? "epc-dimbokro-class-list" : ""}`}>
           {printedPages.map(({ students: pageStudents, startIndex }, pageIndex) => (
           <article
             className={`class-list-sheet ${primaryList
@@ -1869,12 +1937,12 @@ export default function ClassListPrintPage() {
               <thead>
                 <tr>
                   <th className="col-no">{arabicList ? "م" : "N°"}</th>
-                  <th className="col-matricule">{arabicList ? "الرقم (Mat.)" : "Matricule"}</th>
+                  {(!customized || showMatricule) && <th className="col-matricule">{arabicList ? "الرقم (Mat.)" : "Matricule"}</th>}
                   <th className="col-name">{arabicList ? "الاسم واللقب (Nom et prénoms)" : "Nom et prénoms"}</th>
-                  <th className="col-affect">{arabicList ? "Aff." : "Aff."}</th>
+                  {!customized && <><th className="col-affect">{arabicList ? "Aff." : "Aff."}</th>
                   <th className="col-date">{arabicList ? "الميلاد (Né le)" : "Né(e) le"}</th>
                   <th className="col-sex">{arabicList ? "الجنس" : "Sexe"}</th>
-                  <th className="col-red">{arabicList ? "إعادة" : "Red"}</th>
+                  <th className="col-red">{arabicList ? "إعادة" : "Red"}</th></>}
                   {noteColumns.map(subject => <th key={subject.id} className="col-note"
                     title={subject.name} style={primaryList ? { width: `${42 / Math.max(noteColumns.length, 1)}%` } : undefined}>
                     {arabicList && primaryList ? (
@@ -1885,13 +1953,15 @@ export default function ClassListPrintPage() {
                     ) : <span>{arabicList ? `علامة ${subject.shortName.replace(/[^0-9]/g, "") || subject.shortName}` : subject.shortName}</span>}
                     {primaryList && subject.denominator !== null && <small className="subject-denominator">/{subject.denominator}</small>}
                   </th>)}
+                  {customized && showAverage && <th className="col-average">MOY.</th>}
+                  {customized && showRank && <th className="col-rank">RANG</th>}
                 </tr>
               </thead>
               <tbody>
                 {pageStudents.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={7 + noteColumns.length}
+                      colSpan={printedColumnCount}
                       className="py-8 text-center text-slate-500"
                     >
                       {arabicList ? "لا يوجد تلاميذ في هذا القسم (Aucun élève)" : "Aucun élève inscrit dans cette classe."}
@@ -1901,9 +1971,9 @@ export default function ClassListPrintPage() {
                   pageStudents.map((student, index) => (
                     <tr key={student.id}>
                       <td className="col-no">{startIndex + index + 1}</td>
-                      <td className="col-matricule">
+                      {(!customized || showMatricule) && <td className="col-matricule">
                         {student.matricule || ""}
-                      </td>
+                      </td>}
                       <td className="col-name"
                         dir={arabicList && student.full_name_ar ? "rtl" : "ltr"}
                         lang={arabicList && student.full_name_ar ? "ar" : undefined}
@@ -1916,12 +1986,12 @@ export default function ClassListPrintPage() {
                       >
                         {arabicList && student.full_name_ar
                           ? student.full_name_ar
-                          : fitClassListName({
+                          : customized ? formatTraditionalStudentName(student) : fitClassListName({
                               fullName: formatTraditionalStudentName(student),
                               lastName: student.last_name, firstName: student.first_name,
                             }, 285, estimateClassListNameWidth).text}
                       </td>
-                      <td className="col-affect">
+                      {!customized && <><td className="col-affect">
                         {affectationShort(student.is_affecte)}
                       </td>
                       <td className="col-date">
@@ -1930,8 +2000,10 @@ export default function ClassListPrintPage() {
                       <td className="col-sex">{sexShort(student.gender)}</td>
                       <td className="col-red">
                         {student.is_repeater ? "R" : ""}
-                      </td>
+                      </td></>}
                       {noteColumns.map(subject => <td key={subject.id} className="col-note"></td>)}
+                      {customized && showAverage && <td className="col-average" />}
+                      {customized && showRank && <td className="col-rank" />}
                     </tr>
                   ))
                 )}
