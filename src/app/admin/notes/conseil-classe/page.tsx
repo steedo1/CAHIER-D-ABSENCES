@@ -1745,6 +1745,7 @@ function LegacyConseilClassePage() {
       });
       return {
         ...stat,
+        subject_name: "Composition française",
         noted_count: values.length,
         not_noted_count: Math.max(0, councilRows.length - values.length),
         avg20: values.length ? round2(values.reduce((a,b) => a+b, 0) / values.length) : null,
