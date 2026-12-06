@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canonicalEducatorLevel } from "../src/lib/educator-level";
+import { canonicalEducatorLevel, educatorAssignmentMatchesRosterClass } from "../src/lib/educator-level";
 
 test("mêmes niveaux de collège sous leurs codes historique et officiel", () => {
   for (const digit of ["3", "4", "5", "6"]) {
@@ -15,4 +15,21 @@ test("les formations non générales et autres niveaux restent inchangés", () =
   assert.equal(canonicalEducatorLevel("1ereD", "general_secondary"), "1ereD");
   assert.equal(canonicalEducatorLevel("2ndeA", "general_secondary"), "2ndeA");
   assert.equal(canonicalEducatorLevel("CAP2", "vocational_secondary"), "CAP2");
+});
+
+test("les listes CSCA retrouvent l'éducateur via le niveau historique ou officiel", () => {
+  for (const [level, formation_level_code, assigned] of [
+    ["6e", "6eme", "6eme"], ["5e", "5eme", "5eme"],
+    ["4e", "4eme", "4eme"], ["3e", "3eme", "3eme"],
+    ["2A", "2ndeA", "2ndeA"], ["2C", "2ndeC", "2ndeC"],
+    ["1D", "1ereD", "1ereD"], ["T D", "tleD", "tleD"],
+    ["1A", "", "1A"],
+  ]) {
+    const classe = {id:"csca-class", level, formation_level_code, education_type:"general_secondary"};
+    assert.equal(educatorAssignmentMatchesRosterClass({level:assigned}, classe), true);
+    assert.equal(educatorAssignmentMatchesRosterClass({level:assigned,class_id:"another-class"}, classe), false);
+  }
+  assert.equal(educatorAssignmentMatchesRosterClass({class_id:"ta",level:"TA"},{id:"ta",level:"TA"}), true);
+  assert.equal(educatorAssignmentMatchesRosterClass({level:"2ndeA"},{id:"c",level:"2C",formation_level_code:"2ndeC",education_type:"general_secondary"}), false);
+  assert.equal(educatorAssignmentMatchesRosterClass({level:"2ndeA"},{id:"c",level:"2A",formation_level_code:"2ndeA",education_type:"technical_secondary"}), false);
 });
