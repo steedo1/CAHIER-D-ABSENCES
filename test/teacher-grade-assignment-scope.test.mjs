@@ -122,3 +122,28 @@ test("current teacher options match a read-only CSCA snapshot when supplied", {
   }
   assert.equal(teacherIds.size, 4);
 });
+
+test("staff can enter several backdated secondary columns for the sole late assignment, without guessing between teachers", async () => {
+  for (const path of [evaluationPath, "src/app/api/grades/evaluations/route.ts"]) {
+    const db = setup("CP1", false);
+    db.tables.institutions[0].settings_json = {};
+    db.tables.classes[0].level = "3e";
+    db.tables.class_teachers[0].start_date = "2026-09-20";
+    const route = db.admin(path);
+    const endpoint = path.includes("/teacher/") ? "/api/teacher/grades/evaluations" : "/api/grades/evaluations";
+    const create = date => route.POST(req(endpoint, {
+      class_id: cls, subject_id: math, eval_date: date, eval_kind: "devoir", scale: 20, coeff: 1,
+    }));
+    for (const date of ["2026-09-21", "2026-09-10", "2026-09-12"]) {
+      const response = await create(date);
+      assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+      assert.equal((await response.json()).item.teacher_id, teacher);
+    }
+    const count = db.tables.grade_evaluations.length;
+    db.tables.class_teachers.push({ ...db.tables.class_teachers[0], id: "second-assignment", teacher_id: db.legacyAdminId });
+    const ambiguous = await create("2026-09-11");
+    assert.equal(ambiguous.status, 409);
+    assert.equal((await ambiguous.json()).error, "class_subject_teacher_ambiguous");
+    assert.equal(db.tables.grade_evaluations.length, count);
+  }
+});

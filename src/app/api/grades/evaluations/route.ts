@@ -277,7 +277,29 @@ async function resolveTeacherIdForEvaluation(
     .or(`end_date.is.null,end_date.gt.${evalDate}`);
   if (assignmentError) throw assignmentError;
 
-  const candidates = [...new Set((rows || []).map(row => row.teacher_id).filter((id): id is string => typeof id === "string" && !!id))];
+  let candidates = [...new Set((rows || []).map(row => row.teacher_id).filter((id): id is string => typeof id === "string" && !!id))];
+  // Administrative catch-up: an assignment recorded late must not prevent
+  // entering an earlier assessment in the same school year. Never guess
+  // between teachers or extend access for teachers/class devices.
+  if (!candidates.length && access === "staff") {
+    const year = computeAcademicYearFromEvalDate(evalDate);
+    const { data: classroom, error: classError } = await srv.from("classes")
+      .select("academic_year").eq("id", classId).eq("institution_id", institutionId).maybeSingle();
+    if (classError) throw classError;
+    if (classroom?.academic_year === year) {
+      const { data: history, error: historyError } = await srv.from("class_teachers")
+        .select("teacher_id,start_date,end_date").eq("institution_id", institutionId)
+        .eq("class_id", classId).in("subject_id", subjectIds);
+      if (historyError) throw historyError;
+      const all = history || [];
+      if (all.length && all.every(row => row.start_date && row.start_date > evalDate &&
+        computeAcademicYearFromEvalDate(row.start_date) === year &&
+        (!row.end_date || row.end_date > row.start_date))) {
+        candidates = [...new Set(all.map(row => row.teacher_id).filter((id): id is string => typeof id === "string" && !!id))];
+        if (candidates.length > 1) return { teacherId: null, error: "class_subject_teacher_ambiguous" };
+      }
+    }
+  }
   if (!candidates.length) return { teacherId: null, error: "class_subject_teacher_missing" };
   if (access === "staff" && requestedTeacherId) {
     return candidates.includes(requestedTeacherId)

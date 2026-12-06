@@ -1046,7 +1046,22 @@ export async function POST(req: NextRequest) {
         .eq("class_id", class_id).in("subject_id", subjectCandidates)
         .lte("start_date", eval_date).or(`end_date.is.null,end_date.gt.${eval_date}`);
       if (assignmentError) throw assignmentError;
-      const candidates = [...new Set((assignments || []).map(row => row.teacher_id).filter((id): id is string => typeof id === "string" && !!id))];
+      let candidates = [...new Set((assignments || []).map(row => row.teacher_id).filter((id): id is string => typeof id === "string" && !!id))];
+      // Staff may record earlier assessments when the sole assignment was
+      // entered late in the same school year; keep device/teacher rules intact.
+      if (!candidates.length && isPrivileged(roles) && !classDeviceAccess && academic_year === schoolCtx.year) {
+        const { data: history, error: historyError } = await srv.from("class_teachers")
+          .select("teacher_id,start_date,end_date").eq("institution_id", institutionId)
+          .eq("class_id", class_id).in("subject_id", subjectCandidates);
+        if (historyError) throw historyError;
+        const all = history || [];
+        if (all.length && all.every(row => row.start_date && row.start_date > eval_date &&
+          computeAcademicYearFromEvalDate(row.start_date) === academic_year &&
+          (!row.end_date || row.end_date > row.start_date))) {
+          candidates = [...new Set(all.map(row => row.teacher_id).filter((id): id is string => typeof id === "string" && !!id))];
+          if (candidates.length > 1) return NextResponse.json({ ok: false, error: "class_subject_teacher_ambiguous" }, { status: 409 });
+        }
+      }
       if (!candidates.length) {
         return NextResponse.json({ ok: false, error: "class_subject_teacher_missing" }, { status: 409 });
       }
