@@ -94,6 +94,8 @@ type BulletinItem = {
   matricule?: string | null;
   photo_url?: string | null;
   general_avg?: number | null;
+  official_track_code?: string | null;
+  ranking_series?: string | null;
   conduct_avg?: number | null;
   rank?: number | null;
   coverage_is_complete?: boolean | null;
@@ -160,6 +162,7 @@ type Candidate = {
   class_id: string;
   class_label: string;
   class_level?: string | null;
+  promotion_key: string;
   general_avg: number | null;
   ranking_avg: number | null;
   conduct_avg: number | null;
@@ -175,14 +178,14 @@ type Candidate = {
 
 const MODE_LABELS: Record<StudentPalmaresMode, string> = {
   individual: "Tableaux individuels",
-  general: "Top 3 général",
+  general: "Top 3 par promotion",
   science: "Excellence scientifique",
   literature: "Excellence littéraire",
 };
 
 const MODE_DESCRIPTIONS: Record<StudentPalmaresMode, string> = {
   individual: "Tous les élèves remplissant automatiquement les règles de mérite et de conduite.",
-  general: "Les trois meilleurs élèves de tout le niveau (toutes les classes confondues), validés par la conduite : ce sont les meilleurs de promotion.",
+  general: "Les trois premières places de la promotion, toutes classes confondues, selon la moyenne générale du bulletin.",
   science: "Les trois premières places scientifiques de chaque classe, validées par la conduite.",
   literature: "Les trois premières places littéraires de chaque classe, validées par la conduite.",
 };
@@ -658,7 +661,7 @@ export default function DistinctionsStudentsPage() {
     useState<EducationScopeValue>(DEFAULT_EDUCATION_SCOPE);
   const level = educationScope.levelCode;
   const classId = educationScope.classId;
-  const [mode, setMode] = useState<StudentPalmaresMode>("individual");
+  const [mode, setMode] = useState<StudentPalmaresMode>("general");
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -774,12 +777,18 @@ export default function DistinctionsStudentsPage() {
 
     const [bulletin, conduct] = await Promise.all([
       readJson<BulletinResponse>(await fetch(`/api/admin/grades/bulletin?${bulletinParams.toString()}`, { cache: "no-store" })),
-      readJson<ConductResponse>(await fetch(`/api/admin/conduite/averages?${conductParams.toString()}`, { cache: "no-store" })),
+      fetch(`/api/admin/conduite/averages?${conductParams.toString()}`, { cache: "no-store" })
+        .then(readJson<ConductResponse>)
+        .catch((err): ConductResponse => {
+          if (mode !== "general") throw err;
+          return { items: [] };
+        }),
     ]);
 
     const conductByStudent = new Map((conduct.items || []).map((item) => [String(item.student_id), item]));
     return {
       classInfo: {
+        ...schoolClass,
         id: schoolClass.id,
         label: bulletin.class?.label || schoolClass.label,
         level: getClassLevelCode(schoolClass) || bulletin.class?.level || null,
@@ -804,7 +813,7 @@ export default function DistinctionsStudentsPage() {
       setError("Choisis une période possédant une date de début et une date de fin.");
       return;
     }
-    if (!level) {
+    if (!level && mode !== "general") {
       setError("Choisis une année de formation ou un niveau.");
       return;
     }
@@ -863,8 +872,16 @@ export default function DistinctionsStudentsPage() {
           settings.students,
         );
 
-        const reasons = [...eligibility.reasons];
-        let status = eligibility.status;
+        // Le podium est un classement académique, indépendant des seuils du tableau d'honneur.
+        const promotionLevel = safeText(student.ranking_series || student.official_track_code || loaded.classInfo.level, loaded.classInfo.label);
+        const promotionKey = [loaded.classInfo.education_type || "general_secondary", loaded.classInfo.formation_code || "", promotionLevel].join(":");
+        const hasValidAverage = general !== null && general >= 0 && general <= 20;
+        const reasons = mode === "general"
+          ? (hasValidAverage ? [] : ["Moyenne générale indisponible"])
+          : [...eligibility.reasons];
+        let status: Candidate["status"] = mode === "general"
+          ? (hasValidAverage ? "eligible" : "review")
+          : eligibility.status;
         if ((mode === "science" || mode === "literature") && familyCount < settings.students.min_family_subjects) {
           reasons.push(`Seulement ${familyCount} matière(s) exploitable(s) dans ce domaine`);
           status = "review";
@@ -877,7 +894,8 @@ export default function DistinctionsStudentsPage() {
           photo_url: student.photo_url || null,
           class_id: loaded.classInfo.id,
           class_label: loaded.classInfo.label,
-          class_level: loaded.classInfo.level || null,
+          class_level: mode === "general" ? promotionLevel : loaded.classInfo.level || null,
+          promotion_key: promotionKey,
           general_avg: general,
           ranking_avg: ranking,
           conduct_avg: conduct,
@@ -886,7 +904,7 @@ export default function DistinctionsStudentsPage() {
           family_subject_count: familyCount,
           absence_count: numberOrNull(conductDetails?.absence_count),
           tardy_count: numberOrNull(conductDetails?.tardy_count),
-          tier: eligibility.tier,
+          tier: mode === "general" ? null : eligibility.tier,
           status,
           reasons,
         });
@@ -900,7 +918,7 @@ export default function DistinctionsStudentsPage() {
 
     const grouped = new Map<string, Candidate[]>();
     for (const candidate of candidates) {
-      const key = mode === "general" ? safeText(candidate.class_level, "Niveau") : candidate.class_id;
+      const key = mode === "general" ? candidate.promotion_key : candidate.class_id;
       const current = grouped.get(key) || [];
       current.push(candidate);
       grouped.set(key, current);
@@ -910,6 +928,7 @@ export default function DistinctionsStudentsPage() {
     for (const rows of grouped.values()) {
       const rankable = rows.filter((row) => {
         if (numberOrNull(row.ranking_avg) === null) return false;
+        if (mode === "general" && row.status !== "eligible") return false;
         if (mode === "science" || mode === "literature") {
           return row.family_subject_count >= settings.students.min_family_subjects;
         }
@@ -962,7 +981,7 @@ export default function DistinctionsStudentsPage() {
   const winnerGroups = useMemo(() => {
     const groups = new Map<string, Candidate[]>();
     for (const winner of winners) {
-      const key = mode === "general" ? safeText(winner.class_level, "Niveau") : winner.class_id;
+      const key = mode === "general" ? winner.promotion_key : winner.class_id;
       const current = groups.get(key) || [];
       current.push(winner);
       groups.set(key, current);
@@ -997,11 +1016,11 @@ export default function DistinctionsStudentsPage() {
 
   const summary = useMemo(
     () => ({
-      eligible: candidates.filter((candidate) => candidate.status === "eligible").length,
+      eligible: mode === "general" ? winners.length : candidates.filter((candidate) => candidate.status === "eligible").length,
       review: candidates.filter((candidate) => candidate.status === "review").length,
       ineligible: candidates.filter((candidate) => candidate.status === "ineligible").length,
     }),
-    [candidates],
+    [candidates, mode, winners],
   );
 
   async function saveHistory() {
@@ -1118,13 +1137,13 @@ export default function DistinctionsStudentsPage() {
               </div>
               <h1 className="mt-4 text-3xl font-black tracking-tight lg:text-4xl">Tableaux d’honneur & palmarès</h1>
               <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-300">
-                Mon Cahier identifie automatiquement les élèves méritants en combinant les résultats académiques, la conduite officielle et la complétude des notes.
+                Retrouvez les meilleurs élèves de chaque promotion et imprimez leurs cartons. Les tableaux d’honneur conservent leurs règles propres.
               </p>
             </div>
             <div className="rounded-2xl border border-white/10 bg-white/5 px-5 py-4 text-sm">
               <div className="text-xs font-black uppercase tracking-wide text-slate-400">Règles appliquées</div>
               <div className="mt-1 font-bold text-white">{settingsSourceLabel}</div>
-              <div className="mt-1 text-xs text-slate-400">La conduite est obligatoire pour toute distinction.</div>
+              <div className="mt-1 text-xs text-slate-400">{mode === "general" ? "Top 3 : moyenne générale uniquement." : "Règles de mérite et de conduite."}</div>
             </div>
           </div>
         </section>
@@ -1188,7 +1207,7 @@ export default function DistinctionsStudentsPage() {
               <div className="block xl:col-span-1">
                 <span className="text-xs font-black uppercase tracking-wide text-slate-500">Portée</span>
                 <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 font-semibold text-amber-900">
-                  Toutes les classes du niveau seront prises en compte.
+                  {level ? "Toutes les classes du niveau seront prises en compte." : "Toutes les promotions de la sélection seront prises en compte."}
                 </div>
               </div>
             ) : null}
@@ -1203,7 +1222,7 @@ export default function DistinctionsStudentsPage() {
             <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-slate-500">
               <span className="rounded-full bg-slate-100 px-3 py-1">Du {formatDate(selectedPeriod.start_date)}</span>
               <span className="rounded-full bg-slate-100 px-3 py-1">Au {formatDate(selectedPeriod.end_date)}</span>
-              <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800">Les rangs non éligibles ne sont jamais réattribués</span>
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800">{mode === "general" ? "Les ex æquo conservent leur rang." : "Les rangs non éligibles ne sont jamais réattribués"}</span>
             </div>
           ) : null}
         </section>
@@ -1215,7 +1234,7 @@ export default function DistinctionsStudentsPage() {
           <>
             <section className="mt-6 grid gap-4 md:grid-cols-4">
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><Users className="h-5 w-5 text-slate-500" /><div className="mt-2 text-3xl font-black text-slate-950">{candidates.length}</div><div className="text-xs font-bold uppercase text-slate-500">Élèves analysés</div></div>
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4"><CheckCircle2 className="h-5 w-5 text-emerald-700" /><div className="mt-2 text-3xl font-black text-emerald-950">{summary.eligible}</div><div className="text-xs font-bold uppercase text-emerald-700">Éligibles</div></div>
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4"><CheckCircle2 className="h-5 w-5 text-emerald-700" /><div className="mt-2 text-3xl font-black text-emerald-950">{summary.eligible}</div><div className="text-xs font-bold uppercase text-emerald-700">{mode === "general" ? "Lauréats" : "Éligibles"}</div></div>
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4"><AlertTriangle className="h-5 w-5 text-amber-700" /><div className="mt-2 text-3xl font-black text-amber-950">{summary.review}</div><div className="text-xs font-bold uppercase text-amber-700">À vérifier</div></div>
               <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4"><XCircle className="h-5 w-5 text-rose-700" /><div className="mt-2 text-3xl font-black text-rose-950">{summary.ineligible}</div><div className="text-xs font-bold uppercase text-rose-700">Non éligibles</div></div>
             </section>
@@ -1247,9 +1266,9 @@ export default function DistinctionsStudentsPage() {
                     <tr><th className="px-4 py-3">Élève</th><th className="px-4 py-3">Classe</th><th className="px-4 py-3">Moyenne</th><th className="px-4 py-3">Rang du palmarès</th><th className="px-4 py-3">Conduite</th><th className="px-4 py-3">Distinction</th><th className="px-4 py-3">Statut</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {(mode === "individual" ? candidates : rankedCandidates)
+                    {(mode === "general" ? winners : (mode === "individual" ? candidates : rankedCandidates)
                       .slice()
-                      .sort((a, b) => a.class_label.localeCompare(b.class_label, "fr", { numeric: true }) || Number(b.ranking_avg || -1) - Number(a.ranking_avg || -1))
+                      .sort((a, b) => a.class_label.localeCompare(b.class_label, "fr", { numeric: true }) || Number(b.ranking_avg || -1) - Number(a.ranking_avg || -1)))
                       .map((candidate) => (
                         <tr key={`${candidate.class_id}-${candidate.student_id}`} className={candidate.status === "eligible" ? "bg-white" : "bg-slate-50/70"}>
                           <td className="px-4 py-3 font-bold text-slate-950">{candidate.full_name}<div className="mt-1 text-xs font-normal text-slate-500">{candidate.reasons.join(" · ")}</div></td>
@@ -1257,7 +1276,7 @@ export default function DistinctionsStudentsPage() {
                           <td className="px-4 py-3 font-black text-slate-900">{formatAverage(candidate.ranking_avg)}</td>
                           <td className="px-4 py-3 font-black text-slate-900">{mode === "individual" ? "—" : candidate.honour_rank ? `${candidate.honour_rank}${candidate.honour_rank === 1 ? "er" : "e"}` : "—"}</td>
                           <td className="px-4 py-3 font-black text-slate-900">{formatAverage(candidate.conduct_avg)}</td>
-                          <td className="px-4 py-3 text-xs font-bold text-amber-800">{candidate.tier ? DISTINCTION_TIER_LABELS[candidate.tier] : "—"}</td>
+                          <td className="px-4 py-3 text-xs font-bold text-amber-800">{mode === "general" ? palmaresRankLabel(mode, candidate.honour_rank) : candidate.tier ? DISTINCTION_TIER_LABELS[candidate.tier] : "—"}</td>
                           <td className="px-4 py-3"><StatusBadge status={candidate.status} /></td>
                         </tr>
                       ))}
@@ -1267,7 +1286,7 @@ export default function DistinctionsStudentsPage() {
             </section>
 
             <section className="mt-6 rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center gap-3"><FileClock className="h-5 w-5 text-amber-700" /><div><h2 className="font-black text-slate-950">Aperçu d’impression</h2><p className="text-xs text-slate-500">Chaque élève distingué reçoit un carton individuel. Le Top 3 général est calculé par niveau, tandis que les distinctions scientifiques et littéraires restent calculées par classe.</p></div></div>
+              <div className="flex items-center gap-3"><FileClock className="h-5 w-5 text-amber-700" /><div><h2 className="font-black text-slate-950">Aperçu d’impression</h2><p className="text-xs text-slate-500">Chaque élève distingué reçoit un carton individuel. Le Top 3 est calculé par promotion (et série pédagogique lorsqu’elle est renseignée). Les distinctions scientifiques et littéraires restent calculées par classe.</p></div></div>
               <div className="mt-5 overflow-auto rounded-2xl bg-slate-200 p-4">
                 <div className="origin-top-left scale-[0.48] lg:scale-[0.58]" style={{ width: "210mm", height: "150mm" }}>
                   {winners[0] ? (
