@@ -96,7 +96,7 @@ export default function ClassListPrintEnhancer() {
   useEffect(() => {
     if (!isClassListPage) return;
     const beforePrint = () => {
-      if (printStates.current.length > 0) return;
+      if (printStates.current.length > 0 || document.querySelector('[data-unified-print="true"]')) return;
       printStates.current = Array.from(document.querySelectorAll<HTMLElement>(".class-list-sheet"))
         .map((sheet) => applyPrintMutations(sheet, "class-list"));
     };
@@ -130,6 +130,10 @@ export default function ClassListPrintEnhancer() {
       attempts += 1;
       // IMPORTANT: aucune manipulation du DOM tant que React affiche le chargement.
       const sheet = document.querySelector<HTMLElement>(".class-list-sheet");
+      if (sheet?.closest('[data-unified-print="true"]')) {
+        if (interval !== null) { window.clearInterval(interval); interval = null; }
+        return;
+      }
       if (!sheet) {
         if (attempts >= 80 && interval !== null) {
           window.clearInterval(interval);
