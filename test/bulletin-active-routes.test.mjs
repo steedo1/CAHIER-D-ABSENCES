@@ -126,6 +126,8 @@ for (const route of bulletinRoutes) {
     props.item = byId.get("series-0"); props.total=5;
     const win=new Window();win.document.body.innerHTML=renderBulletin(route,props);
     assert.match(win.document.body.textContent,/Effectif\s*:\s*2/);
+    assert.match(win.document.body.textContent,/Rang\s*:\s*1(?:er|e)?\s*\/\s*2/);
+    assert.doesNotMatch(win.document.body.textContent,/Rang\s*:\s*1(?:er|e)?\s*\/\s*5/);
     win.close();
   });
   test(`${route}: non-followed LV2 row disappears entirely only at CSCA`, () => {
@@ -142,6 +144,20 @@ for (const route of bulletinRoutes) {
     assert.equal(cells(win.document,"Allemand")[1],"NC");
     assert.equal(cells(win.document,"Allemand")[2],"3");
     assert.equal(cells(win.document,"Allemand")[6],"PROF TÉMOIN");
+    win.close();
+  });
+  test(`${route}: CSCA educator from official assignment overrides ordinary conduct teacher and missing secondary response`, () => {
+    const props = bulletinProps();
+    props.institution.institution_name = "CSCA Aboisso";
+    props.conduct = null;
+    props.item.discipline_avg = 10;
+    props.item.conduct_avg = 12;
+    props.item.conduct_teacher_name = "M. AYI KOUAME FELIX";
+    props.subjects.push({subject_id:"conduct",subject_name:"Conduite",coeff_bulletin:1,include_in_average:true});
+    props.item.per_subject.push({subject_id:"conduct",avg20:12,teacher_name:"ANCIEN PROF"});
+    const win = new Window(); win.document.body.innerHTML=renderBulletin(route,props);
+    assert.equal(cells(win.document,"Discipline")[6],"M. AYI KOUAME FELIX");
+    assert.equal(cells(win.document,"Conduite")[6],"M. AYI KOUAME FELIX");
     win.close();
   });
   test(`${route}: actual rank enrichment keeps ties, zero, NC and component ranks`, () => {

@@ -1,3 +1,4 @@
+import { educatorAssignmentMatchesRosterClass } from "@/lib/educator-level";
 import { overlayDirectConductSubjects } from "@/lib/server/direct-conduct-subject-averages";
 import { directConductSource, directConductAttendance } from "@/lib/manual-conduct-absences";
 import { deductManualSanctions, MANUAL_ABSENCE_REASON_PREFIX, manualConductForRange, parseManualAbsenceReason } from "@/lib/manual-conduct-absences";
@@ -157,87 +158,24 @@ async function loadInstitutionMeta(
 
 async function loadCSCAConductResponsible(
   srv: any,
-  opts: { institution_id: string; class_id: string },
+  opts: { institution_id: string; class_id: string; classe: { id: string; level?: string | null; formation_level_code?: string | null; education_type?: string | null } },
 ): Promise<{ id: string | null; name: string | null } | null> {
   try {
-    const { data: instSubjects, error: instErr } = await srv
-      .from("institution_subjects")
-      .select("id, subject_id")
-      .eq("institution_id", opts.institution_id);
-
-    if (instErr || !Array.isArray(instSubjects) || instSubjects.length === 0) {
-      return null;
-    }
-
-    const subjectIds = Array.from(
-      new Set(
-        (instSubjects as any[])
-          .map((row) => String(row.subject_id || ""))
-          .filter(Boolean),
-      ),
-    );
-
-    if (subjectIds.length === 0) return null;
-
-    const { data: subjectsRows, error: subErr } = await srv
-      .from("subjects")
-      .select("id, name, code")
-      .in("id", subjectIds);
-
-    if (subErr || !Array.isArray(subjectsRows) || subjectsRows.length === 0) {
-      return null;
-    }
-
-    const conductSubjectIds = new Set<string>();
-    for (const subject of subjectsRows as any[]) {
-      const id = String(subject.id || "");
-      const label = `${subject.name || ""} ${subject.code || ""}`;
-      if (id && isCSCAConductLabel(label)) conductSubjectIds.add(id);
-    }
-
-    if (conductSubjectIds.size === 0) return null;
-
-    const instIds = (instSubjects as any[])
-      .filter((row) => conductSubjectIds.has(String(row.subject_id || "")))
-      .map((row) => String(row.id || ""))
-      .filter(Boolean);
-
-    if (instIds.length === 0) return null;
-
-    const { data: classTeachers, error: ctErr } = await srv
-      .from("class_teachers")
-      .select("teacher_id, start_date, end_date")
-      .eq("institution_id", opts.institution_id)
-      .eq("class_id", opts.class_id)
-      .in("subject_id", instIds);
-
-    if (ctErr || !Array.isArray(classTeachers) || classTeachers.length === 0) {
-      return null;
-    }
-
-    const teacherId = String(
-      (classTeachers as any[])
-        .slice()
-        .sort((a, b) => String(b.start_date || "").localeCompare(String(a.start_date || "")))
-        .find((row) => !!row.teacher_id)?.teacher_id || "",
-    );
-
-    if (!teacherId) return null;
-
-    const { data: profile } = await srv
-      .from("profiles")
-      .select("id, display_name, email, phone")
-      .eq("id", teacherId)
-      .maybeSingle();
-
-    const name = String(
-      (profile as any)?.display_name ||
-        (profile as any)?.email ||
-        (profile as any)?.phone ||
-        "",
-    ).trim();
-
-    return name ? { id: teacherId, name } : { id: teacherId, name: null };
+    const [{ data: roles, error: roleError }, { data: assignments, error: assignmentError }] = await Promise.all([
+      srv.from("user_roles").select("profile_id").eq("institution_id", opts.institution_id).eq("role", "educator"),
+      srv.from("educator_class_assignments").select("profile_id,level,class_id").eq("institution_id", opts.institution_id),
+    ]);
+    if (roleError || assignmentError) return null;
+    const eligible = new Set((roles || []).map((row: any) => String(row.profile_id)));
+    const matched = (assignments || []).filter((row: any) => eligible.has(String(row.profile_id)) &&
+      educatorAssignmentMatchesRosterClass(row, opts.classe));
+    const explicit = matched.filter((row: any) => row.class_id);
+    const ids: string[] = Array.from(new Set<string>((explicit.length ? explicit : matched).map((row: any) => String(row.profile_id))));
+    if (!ids.length) return null;
+    const { data: profiles, error } = await srv.from("profiles").select("id,display_name").in("id", ids);
+    if (error) return null;
+    const names = (profiles || []).map((row: any) => String(row.display_name || "").trim()).filter(Boolean).sort((a: string,b: string) => a.localeCompare(b,"fr"));
+    return names.length ? { id: ids.length === 1 ? ids[0] : null, name: names.join(" / ") } : null;
   } catch {
     return null;
   }
@@ -911,7 +849,7 @@ export async function GET(req: NextRequest) {
   // Classe
   const { data: cls, error: clsErr } = await srv
     .from("classes")
-    .select("id,label,institution_id,academic_year,level,education_type")
+    .select("id,label,institution_id,academic_year,level,education_type,formation_level_code")
     .eq("id", class_id)
     .maybeSingle();
 
@@ -1015,7 +953,7 @@ export async function GET(req: NextRequest) {
   }
 
   const cscaConductResponsible = isCSCA
-    ? await loadCSCAConductResponsible(srv, { institution_id, class_id })
+    ? await loadCSCAConductResponsible(srv, { institution_id, class_id, classe: cls })
     : null;
 
   let conductSubjectPolicies: ConductSubjectPolicy[] = [];

@@ -2231,6 +2231,7 @@ async function loadBulletin(
   const clamp20 = (n: number) => Math.max(0, Math.min(20, n));
 
   const currentDisciplineByStudent = new Map<string, number>();
+  let currentConductTeacherName: string | null = null;
   // One authoritative snapshot for the same class, period and calculation.
   // Do not make printed grades depend on a second browser request.
   const currentConductDetailsByStudent = new Map<string, {
@@ -2269,6 +2270,7 @@ async function loadBulletin(
       if (!r?.ok) return out;
 
       const j: any = await r.json();
+      if (isCSCA && from === dateFrom && to === dateTo) currentConductTeacherName = String(j?.conduct_teacher_name ?? "").trim() || null;
 
       // tolère plusieurs shapes: {items:[...]}, {data:[...]} ou tableau direct
       const arr: any[] = Array.isArray(j)
@@ -3813,7 +3815,7 @@ async function loadBulletin(
       per_group,
       general_avg,
       discipline_avg: isCSCA ? (currentDisciplineByStudent.get(cs.student_id) ?? null) : null,
-      ...(isCSCA && !exportLight ? { conduct_details: currentConductDetailsByStudent.get(cs.student_id) ?? null } : {}),
+      ...(isCSCA && !exportLight ? { conduct_details: currentConductDetailsByStudent.get(cs.student_id) ?? null, conduct_teacher_name: currentConductTeacherName } : {}),
       conduct_avg:
         conductAvgByStudent && conductAvgByStudent.get(cs.student_id) != null
           ? cleanNumber(conductAvgByStudent.get(cs.student_id), 4)
