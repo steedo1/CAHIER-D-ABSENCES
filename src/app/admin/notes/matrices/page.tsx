@@ -27,6 +27,7 @@ type ClassRow = EducationScopedClass & {
   label?: string | null;
   level?: string | null;
   academic_year?: string | null;
+  official_track_code?: string | null;
 };
 
 type PeriodRow = {
@@ -82,6 +83,8 @@ type BulletinPerSubjectComponent = {
 
 type BulletinItem = {
   student_id: string;
+  official_track_code?: string | null;
+  ranking_series?: string | null;
   full_name: string;
   last_name?: string | null;
   first_name?: string | null;
@@ -100,7 +103,7 @@ type BulletinItem = {
 type BulletinResponse = {
   ok?: boolean;
   is_csca?: boolean;
-  class?: { id: string; label?: string | null; academic_year?: string | null; level?: string | null };
+  class?: { id: string; label?: string | null; academic_year?: string | null; level?: string | null; official_track_code?: string | null };
   period?: { from?: string | null; to?: string | null; label?: string | null; short_label?: string | null; code?: string | null };
   subjects?: BulletinSubject[];
   subject_components?: BulletinSubjectComponent[];
@@ -126,6 +129,28 @@ const isConductSubject = (label: string | null | undefined) =>
 
 const BRAND_SITE = "www.mon-cahier.com";
 const BRAND_SLOGAN = "La plateforme idéale pour une école connectée, l’école du futur.";
+
+const MATRIX_SERIES_LABELS: Record<string, string> = {
+  "1ereA1": "Première A1", "1ereA2": "Première A2",
+  "tleA1": "Terminale A1", "tleA2": "Terminale A2",
+};
+function matrixSeriesOptions(track?: string | null): string[] {
+  if (track === "1ereA1" || track === "1ereA2") return ["1ereA1", "1ereA2"];
+  if (track === "tleA1" || track === "tleA2") return ["tleA1", "tleA2"];
+  return [];
+}
+function possibleMatrixSeries(cls: ClassRow | null): string[] {
+  if (!cls) return [];
+  const explicit = matrixSeriesOptions(cls.official_track_code);
+  if (explicit.length) return explicit;
+  const labels = [cls.level, cls.label, cls.name].map(value =>
+    String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[\s.-]/g, "")
+  );
+  if (labels.some(value => /^(1a|1erea|1rea|premierea)([12])?$/.test(value))) return ["1ereA1", "1ereA2"];
+  if (labels.some(value => /^(ta|tlea|terminalea)([12])?$/.test(value))) return ["tleA1", "tleA2"];
+  return [];
+}
+type MatrixSeriesRoster = { classId: string; tracks: Record<string, string | null>; error?: string };
 
 function clsLabel(cls: ClassRow | null | undefined) {
   return cls?.label || cls?.name || "Classe";
@@ -161,6 +186,7 @@ function csvCell(value: unknown) {
 }
 
 function cleanNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
   if (!Number.isFinite(n)) return null;
   return Number(n.toFixed(2));
@@ -302,6 +328,10 @@ function LegacyMatricesTrimestriellesPage() {
     useState<EducationScopeValue>(DEFAULT_EDUCATION_SCOPE);
   const selectedClassId = educationScope.classId;
   const [selectedPeriodId, setSelectedPeriodId] = useState("");
+  const [selectedSeries, setSelectedSeries] = useState("");
+  const [seriesRoster, setSeriesRoster] = useState<MatrixSeriesRoster | null>(null);
+  const [periodsContext, setPeriodsContext] = useState("");
+  const periodContext = selectedAcademicYear + ":" + selectedClassId;
   const [subjects, setSubjects] = useState<BulletinSubject[]>([]);
   const [rows, setRows] = useState<MatrixRow[]>([]);
   const [search, setSearch] = useState("");
@@ -312,6 +342,46 @@ function LegacyMatricesTrimestriellesPage() {
     () => classes.find((c) => c.id === selectedClassId) || null,
     [classes, selectedClassId],
   );
+
+  const candidateSeries = useMemo(() => possibleMatrixSeries(selectedClass), [selectedClass]);
+  const rosterReady = seriesRoster?.classId === selectedClassId;
+  const seriesLoading = candidateSeries.length > 0 && !rosterReady;
+  const seriesError = candidateSeries.length > 0 && rosterReady ? seriesRoster?.error : undefined;
+  const seriesChoices = useMemo(() => {
+    if (!rosterReady || seriesRoster?.error) return [];
+    const present = new Set(Object.values(seriesRoster?.tracks ?? {}));
+    const choices = candidateSeries.filter(track => present.has(track));
+    return choices.length > 1 ? choices : [];
+  }, [rosterReady, seriesRoster, candidateSeries]);
+  const matrixClassLabel = selectedSeries && seriesChoices.includes(selectedSeries)
+    ? MATRIX_SERIES_LABELS[selectedSeries] : clsLabel(selectedClass);
+  const rankLabel = (rank: number | null) => rank === null ? "NC" :
+    selectedSeries ? `${rank}/${rows.length}` : String(rank);
+
+  useEffect(() => {
+    if (!selectedClassId || !candidateSeries.length) {
+      setSeriesRoster(null);
+      return;
+    }
+    const controller = new AbortController();
+    const classId = selectedClassId;
+    setSeriesRoster(null);
+    (async () => {
+      try {
+        const response = await fetch(`/api/admin/classes/${encodeURIComponent(classId)}/roster?academic_year=all`, { cache: "no-store", signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok || !data?.ok || !Array.isArray(data.students)) throw new Error("Effectif pédagogique indisponible.");
+        const tracks: Record<string, string | null> = {};
+        for (const student of data.students) {
+          if (student?.id) tracks[String(student.id)] = student.official_track_code || null;
+        }
+        if (!controller.signal.aborted) setSeriesRoster({ classId, tracks });
+      } catch {
+        if (!controller.signal.aborted) setSeriesRoster({ classId, tracks: {}, error: "Impossible de vérifier les séries. Sélectionnez de nouveau la classe." });
+      }
+    })();
+    return () => controller.abort();
+  }, [selectedClassId, candidateSeries]);
 
   const selectedPeriod = useMemo(
     () => periods.find((p) => p.id === selectedPeriodId) || null,
@@ -393,7 +463,9 @@ function LegacyMatricesTrimestriellesPage() {
         const json = await res.json().catch(() => ({}));
         const items: PeriodRow[] = Array.isArray(json) ? json : Array.isArray(json?.items) ? json.items : [];
         if (cancelled) return;
+        if (!res.ok) throw new Error("Impossible de charger les périodes.");
         setPeriods(items);
+        setPeriodsContext(periodContext);
         const first = items.find((p) => p.is_active !== false && p.start_date && p.end_date);
         setSelectedPeriodId((current) => (current && items.some((p) => p.id === current) ? current : first?.id || ""));
       } catch (e: any) {
@@ -405,9 +477,12 @@ function LegacyMatricesTrimestriellesPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedAcademicYear, selectedClassId]);
+  }, [selectedAcademicYear, selectedClassId, periodContext]);
 
   function changeAcademicYear(value: string) {
+    setSelectedSeries("");
+    setSeriesRoster(null);
+    setPeriodsContext("");
     setSelectedAcademicYear(value);
     setEducationScope((current) => ({
       ...current,
@@ -419,17 +494,42 @@ function LegacyMatricesTrimestriellesPage() {
   }
 
   function changeEducationScope(value: EducationScopeValue) {
+    if (value.classId !== selectedClassId) {
+      setSelectedSeries("");
+      setSeriesRoster(null);
+      setPeriodsContext("");
+    }
     setEducationScope(value);
     setRows([]);
     setSubjects([]);
   }
 
+  function changeSeries(value: string) {
+    setSelectedSeries(value);
+    setRows([]);
+    setSubjects([]);
+    setErrorMsg(null);
+  }
+  function changePeriod(value: string) {
+    setSelectedPeriodId(value);
+    setRows([]);
+    setSubjects([]);
+    setErrorMsg(null);
+  }
   async function loadMatrix() {
     setErrorMsg(null);
     setRows([]);
     setSubjects([]);
 
-    if (!selectedClassId || !selectedPeriod?.start_date || !selectedPeriod?.end_date) {
+    if (seriesLoading || seriesError) {
+      setErrorMsg(seriesError || "Vérification des séries pédagogiques en cours.");
+      return;
+    }
+    if (seriesChoices.length && !seriesChoices.includes(selectedSeries)) {
+      setErrorMsg("Veuillez sélectionner la série pédagogique A1 ou A2.");
+      return;
+    }
+    if (!selectedClassId || periodsContext !== periodContext || !selectedPeriod?.start_date || !selectedPeriod?.end_date) {
       setErrorMsg("Veuillez choisir une classe et un trimestre valide.");
       return;
     }
@@ -441,12 +541,44 @@ function LegacyMatricesTrimestriellesPage() {
         from: selectedPeriod.start_date,
         to: selectedPeriod.end_date,
         published: "true",
+        academic_year: selectedAcademicYear,
+        grading_period_id: selectedPeriod.id,
         export_light: "1", // Matrice uniquement : aucune génération QR/PNG côté API.
       });
 
       const res = await fetch(`/api/admin/grades/bulletin?${params.toString()}`, { cache: "no-store" });
       const json = (await res.json().catch(() => null)) as BulletinResponse | null;
       if (!res.ok || !json?.ok) throw new Error((json as any)?.error || `Erreur ${res.status}`);
+
+      const allItems = json.items || [];
+      const series = seriesChoices.length ? selectedSeries : "";
+      if (series && !matrixSeriesOptions(json.class?.official_track_code).length) {
+        throw new Error("Configurez la série officielle de la classe avant de générer les matrices A1/A2.");
+      }
+      if (series && (allItems.some(item => {
+        const actual = seriesRoster?.tracks[item.student_id];
+        return !actual || !seriesChoices.includes(actual) || actual !== (item.ranking_series || item.official_track_code);
+      }) || Object.keys(seriesRoster?.tracks ?? {}).some(id => !allItems.some(item => item.student_id === id)))) {
+        throw new Error("Les séries ou les effectifs ont changé. Vérifiez la liste des classes puis rechargez la matrice.");
+      }
+      const matrixItems = series ? allItems.filter(item => (item.ranking_series || item.official_track_code) === series) : allItems;
+      if (series && !matrixItems.length) throw new Error("Aucun élève actif dans cette série.");
+      // Préserver le rang officiel par série au CSCA, sinon classer la cohorte
+      // sur les moyennes non arrondies, avec ex aequo.
+      const cohortRanks = new Map<string, number>();
+      const needsCohortRanks = Boolean(series) && !matrixItems.every(item => item.ranking_series === series);
+      if (needsCohortRanks) {
+        const ranked = matrixItems.filter(item => periodAverage(item) !== null)
+          .slice().sort((a, b) => Number(b.general_avg) - Number(a.general_avg));
+        let last: number | null = null;
+        let rank = 0;
+        ranked.forEach((item, index) => {
+          const avg = Number(item.general_avg);
+          if (last === null || avg !== last) rank = index + 1;
+          last = avg;
+          cohortRanks.set(item.student_id, rank);
+        });
+      }
 
       const subjectList = (json.subjects || []).filter((s) => s.subject_id);
       const componentsBySubject = new Map<string, BulletinSubjectComponent[]>();
@@ -482,7 +614,7 @@ function LegacyMatricesTrimestriellesPage() {
         matrixColumns.push({ subject_id: CONDUCT_COLUMN_KEY, subject_name: json.is_csca ? "Conduite définitive" : "Conduite", coeff_bulletin: 1 });
       }
 
-      const nextRows = (json.items || [])
+      const nextRows = matrixItems
         .map((item) => {
           const averages: Record<string, number | null> = {};
           for (const column of matrixColumns) averages[column.subject_id] = null;
@@ -512,7 +644,7 @@ function LegacyMatricesTrimestriellesPage() {
             matricule: item.matricule ?? null,
             averages,
             general_avg: periodAverage(item),
-            rank: item.rank ?? null,
+            rank: needsCohortRanks ? cohortRanks.get(item.student_id) ?? null : item.rank ?? null,
           };
         })
         .sort((a, b) => {
@@ -547,7 +679,7 @@ function LegacyMatricesTrimestriellesPage() {
         row.full_name,
         ...subjects.map((s) => (row.averages[s.subject_id] === null ? "" : formatAvg(row.averages[s.subject_id]))),
         row.general_avg === null ? "" : formatAvg(row.general_avg),
-        row.rank ?? "",
+        row.rank === null ? "" : rankLabel(row.rank),
       ];
       lines.push(line.map(csvCell).join(";"));
     });
@@ -555,7 +687,7 @@ function LegacyMatricesTrimestriellesPage() {
     const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    const safeClass = clsLabel(selectedClass).replace(/[^a-z0-9_-]+/gi, "_");
+    const safeClass = matrixClassLabel.replace(/[^a-z0-9_-]+/gi, "_");
     const safePeriod = periodLabel(selectedPeriod).replace(/[^a-z0-9_-]+/gi, "_");
     a.href = url;
     a.download = `matrice_trimestrielle_${safeClass}_${safePeriod}.csv`;
@@ -608,10 +740,10 @@ function LegacyMatricesTrimestriellesPage() {
         <td class="student">${escapeHtml(row.full_name)}</td>
         ${subjects.map((s) => `<td class="num">${escapeHtml(formatAvg(row.averages[s.subject_id]))}</td>`).join("")}
         <td class="num strong">${escapeHtml(formatAvg(row.general_avg))}</td>
-        <td class="num strong">${escapeHtml(row.rank ?? "NC")}</td>
+        <td class="num strong">${escapeHtml(rankLabel(row.rank))}</td>
       </tr>`).join("");
     const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8" />
-<title>Matrice trimestrielle - ${escapeHtml(clsLabel(selectedClass))}</title>
+<title>Matrice trimestrielle - ${escapeHtml(matrixClassLabel)}</title>
 <style>
 @page {
   size: ${paperSize} landscape;
@@ -660,7 +792,7 @@ tbody tr:nth-child(even) td { background: #f9fafb; }
 }
 </style></head><body>
 <div class="sheet${compact ? " compact" : ""}">
-  <div class="header"><div class="logo">${logoHtml}</div><div><h1>${escapeHtml(instName)}</h1><div class="meta">${meta || "Document généré par Mon Cahier"}</div></div><div class="side"><div><strong>Classe :</strong> ${escapeHtml(clsLabel(selectedClass))}</div><div><strong>Trimestre :</strong> ${escapeHtml(periodLabel(selectedPeriod))}</div><div><strong>Dates :</strong> ${escapeHtml(formatDateFr(selectedPeriod?.start_date))} - ${escapeHtml(formatDateFr(selectedPeriod?.end_date))}</div></div></div>
+  <div class="header"><div class="logo">${logoHtml}</div><div><h1>${escapeHtml(instName)}</h1><div class="meta">${meta || "Document généré par Mon Cahier"}</div></div><div class="side"><div><strong>Classe :</strong> ${escapeHtml(matrixClassLabel)}</div><div><strong>Trimestre :</strong> ${escapeHtml(periodLabel(selectedPeriod))}</div><div><strong>Dates :</strong> ${escapeHtml(formatDateFr(selectedPeriod?.start_date))} - ${escapeHtml(formatDateFr(selectedPeriod?.end_date))}</div></div></div>
   <div class="title">Matrice des moyennes par matière — liste alphabétique</div>
   <div class="table-wrap"><table><colgroup><col style="width:2.8%" /><col style="width:8.8%" /><col style="width:24.5%" />${subjectColumns}<col style="width:6.2%" /><col style="width:3.6%" /></colgroup><thead><tr><th>N°</th><th>Matricule</th><th>Nom et prénoms</th>${subjectHeaders}<th>M.G.</th><th>Rang</th></tr></thead><tbody>${bodyRows}</tbody></table></div>
 </div>
@@ -690,18 +822,18 @@ tbody tr:nth-child(even) td { background: #f9fafb; }
           <div className="grid w-full gap-3 rounded-3xl border border-slate-200 bg-slate-50 p-3 md:grid-cols-[130px_minmax(180px,1fr)_auto] xl:max-w-2xl">
             <div>
               <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Année</label>
-              <Select value={selectedAcademicYear} onChange={(e) => changeAcademicYear(e.target.value)}>
+              <Select value={selectedAcademicYear} disabled={loading} onChange={(e) => changeAcademicYear(e.target.value)}>
                 {academicYears.length ? academicYears.map((y) => <option key={y} value={y}>{y}</option>) : <option value="">Année</option>}
               </Select>
             </div>
             <div>
               <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Trimestre</label>
-              <Select value={selectedPeriodId} onChange={(e) => setSelectedPeriodId(e.target.value)}>
+              <Select value={selectedPeriodId} disabled={loading || periodsContext !== periodContext} onChange={(e) => changePeriod(e.target.value)}>
                 {filteredPeriods.length ? filteredPeriods.map((p) => <option key={p.id} value={p.id}>{periodLabel(p)}</option>) : <option value="">Aucune période</option>}
               </Select>
             </div>
             <div className="flex items-end gap-2">
-              <Button onClick={loadMatrix} disabled={loading} className="min-w-[112px]">
+              <Button onClick={loadMatrix} disabled={loading || !selectedClassId || !selectedPeriodId || periodsContext !== periodContext || seriesLoading || Boolean(seriesError) || (seriesChoices.length > 0 && !selectedSeries)} className="min-w-[112px]">
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
                 Charger
               </Button>
@@ -715,7 +847,19 @@ tbody tr:nth-child(even) td { background: #f9fafb; }
           classes={filteredClasses}
           title="Contexte de la matrice trimestrielle"
           className="mt-4"
+          disabled={loading}
         />
+        {seriesLoading && <p role="status" className="mt-3 text-sm text-slate-500">Vérification des séries pédagogiques…</p>}
+        {seriesError && <p role="alert" className="mt-3 text-sm text-rose-700">{seriesError}</p>}
+        {seriesChoices.length > 0 && (
+          <div className="mt-4 max-w-xs">
+            <label htmlFor="matrix-series" className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500">Classe pédagogique</label>
+            <Select id="matrix-series" value={selectedSeries} onChange={e => changeSeries(e.target.value)} disabled={loading}>
+              <option value="">Sélectionner la série…</option>
+              {seriesChoices.map(series => <option key={series} value={series}>{MATRIX_SERIES_LABELS[series]}</option>)}
+            </Select>
+          </div>
+        )}
       </section>
 
       {errorMsg && (
@@ -727,7 +871,7 @@ tbody tr:nth-child(even) td { background: #f9fafb; }
       <section className="mt-5 rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 className="text-lg font-black text-slate-950">{clsLabel(selectedClass)} — {periodLabel(selectedPeriod)}</h2>
+            <h2 className="text-lg font-black text-slate-950">{matrixClassLabel} — {periodLabel(selectedPeriod)}</h2>
             <p className="text-sm text-slate-500">{rows.length} élève(s) • {subjects.length} colonne(s) • ordre alphabétique (rang conservé)</p>
           </div>
           <div className="flex flex-col gap-2 md:flex-row md:items-center">
@@ -769,7 +913,7 @@ tbody tr:nth-child(even) td { background: #f9fafb; }
                   <td className="sticky left-12 min-w-[220px] bg-white px-3 py-2 font-bold text-slate-900">{row.full_name}</td>
                   {subjects.map((s) => <td key={`${row.student_id}-${s.subject_id}`} className="px-3 py-2 text-right font-semibold text-slate-700">{formatAvg(row.averages[s.subject_id])}</td>)}
                   <td className="px-3 py-2 text-right font-black text-emerald-700">{formatAvg(row.general_avg)}</td>
-                  <td className="px-3 py-2 text-right font-black text-slate-900">{row.rank ?? "NC"}</td>
+                  <td className="px-3 py-2 text-right font-black text-slate-900">{rankLabel(row.rank)}</td>
                 </tr>
               )) : (
                 <tr><td colSpan={subjects.length + 5} className="px-3 py-8 text-center text-sm text-slate-500">Chargez une classe et un trimestre pour afficher la matrice.</td></tr>
