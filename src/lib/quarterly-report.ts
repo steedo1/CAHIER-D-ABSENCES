@@ -1,0 +1,22 @@
+export type ReportStudent = { average: number | null; gender: "F" | "M" | ""; assigned: boolean | null };
+export type ReportClass = { id: string; label: string; promotion: string; cycle: string; students: ReportStudent[] };
+export type ReportScope = "classes" | "promotions" | "cycles" | "institution";
+export type ReportRow = { label: string; scope: ReportScope; classes: number; enrolled: number; classed: number; nonClassed: number; girls: number; boys: number; unknownGender: number; average: number | null; success: number; borderline: number; low: number; successRate: number | null; borderlineRate: number | null; lowRate: number | null; assigned: number; unassigned: number; unknownAssignment: number };
+const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+export function summarizeReport(label: string, scope: ReportScope, classes: ReportClass[]): ReportRow {
+  const students = classes.flatMap(c => c.students);
+  const values = students.flatMap(s => typeof s.average === "number" && Number.isFinite(s.average) && s.average >= 0 && s.average <= 20 ? [s.average] : []);
+  const success = values.filter(v => v >= 10).length;
+  const borderline = values.filter(v => v >= 8.5 && v < 10).length;
+  const low = values.length - success - borderline;
+  const pct = (n: number) => values.length ? round(n * 100 / values.length) : null;
+  return { label, scope, classes: classes.length, enrolled: students.length, classed: values.length, nonClassed: students.length - values.length, girls: students.filter(s=>s.gender==="F").length, boys: students.filter(s=>s.gender==="M").length, unknownGender: students.filter(s=>!s.gender).length, average: values.length ? round(values.reduce((a,b)=>a+b,0)/values.length) : null, success, borderline, low, successRate:pct(success), borderlineRate:pct(borderline), lowRate:pct(low), assigned:students.filter(s=>s.assigned===true).length, unassigned:students.filter(s=>s.assigned===false).length, unknownAssignment:students.filter(s=>s.assigned===null).length };
+}
+export function buildQuarterlyReport(classes: ReportClass[]) {
+  const group = (scope: "promotions" | "cycles", key: "promotion" | "cycle") => {
+    const map = new Map<string, ReportClass[]>();
+    for(const c of classes) { const k=c[key]; const list=map.get(k) || []; list.push(c); map.set(k,list); }
+    return Array.from(map, ([label, list]) => summarizeReport(label, scope, list));
+  };
+  return { classes: classes.map(c=>summarizeReport(c.label,"classes",[c])), promotions:group("promotions","promotion"), cycles:group("cycles","cycle"), institution:summarizeReport("Établissement","institution",classes) };
+}

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
+import { buildQuarterlyReport, type ReportClass } from "@/lib/quarterly-report";
 
 type Role = "super_admin" | "admin" | "educator" | "teacher" | "parent" | string;
 
@@ -4200,6 +4201,42 @@ async function sendPreparedWorkbook(prepared: PreparedWorkbook, format: ExportFo
   }
 }
 
+
+async function prepareQuarterlyReportJson(params: { req: NextRequest; supabase: Awaited<ReturnType<typeof getSupabaseServerClient>>; institutionId: string; institutionName: string; academicYear: string; periodRef: string }) {
+  const { req, supabase, institutionId, institutionName, academicYear, periodRef } = params;
+  const period = await resolvePeriod({supabase,institutionId,academicYear,periodRef});
+  if (!period || period.requestedKind !== "period" || period.academicYear !== academicYear) return NextResponse.json({ok:false,error:"INVALID_PERIOD_REF"},{status:400});
+  const loaded = await loadClasses({supabase,institutionId,academicYear,classId:""});
+  if (loaded.error || !loaded.classes.length) return NextResponse.json({ok:false,error:loaded.error || "NO_CLASSES_FOUND"},{status:loaded.error ? 500 : 404});
+  const data: ReportClass[] = [];
+  const seen = new Set<string>();
+  for (const cls of loaded.classes) {
+    const bulletin = await fetchBulletinForClass({req,classId:cls.id,from:period.bulletinFrom,to:period.bulletinTo});
+    if (!bulletin || !Array.isArray(bulletin.items)) return NextResponse.json({ok:false,error:"BULLETIN_UNAVAILABLE",classLabel:cls.label},{status:502});
+    const level = normalizeLevel(cls.level);
+    const track = officialTrackToDespsLevel(cls.official_track_code);
+    const primary = normalizeOfficialTrackCode(cls.level || cls.label);
+    const primaryLevel = ["cp1","cp2","ce1","ce2","cm1","cm2"].find(p=>primary===p || primary.startsWith(p));
+    let promotion = track || displayLevelForDsps(cls) || "Niveau non renseigné";
+    if (!track && ["seconde","première","terminale"].includes(level)) {
+      const s = extractSeriesFromClass(cls);
+      promotion = level + (s ? " " + s : " (série non précisée)");
+    }
+    if (primaryLevel) promotion=primaryLevel.toUpperCase();
+    const cycle = primaryLevel ? "Primaire" : isFirstCycleLevel(cls.level) || officialCycleKey(track)==="first" ? "1er cycle" : ["seconde","première","terminale"].includes(level) || officialCycleKey(track)==="second" ? "2nd cycle" : "Cycle non renseigné";
+    const students: ReportClass["students"] = [];
+    for (const item of bulletin.items) {
+      const id=String(item.student_id || "");
+      if(!id || seen.has(id)) return NextResponse.json({ok:false,error:"DUPLICATE_OR_INVALID_STUDENT",classLabel:cls.label},{status:409});
+      seen.add(id);
+      const avg = !isAdminForcedNc(item) && typeof item.general_avg === "number" && Number.isFinite(item.general_avg) && item.general_avg >= 0 && item.general_avg <= 20 ? item.general_avg : null;
+      students.push({average:avg,gender:getStudentGender({item}),assigned:typeof item.is_affecte==="boolean" ? item.is_affecte : null});
+    }
+    data.push({id:cls.id,label:String(cls.label||cls.code||"Classe"),promotion,cycle,students});
+  }
+  return NextResponse.json({ok:true,institutionName,academicYear,periodLabel:period.requestedLabel,...buildQuarterlyReport(data)},{headers:{"Cache-Control":"no-store"}});
+}
+
 export async function GET(req: NextRequest) {
   const ctx = await getAdminAndInstitution();
 
@@ -4237,6 +4274,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "MISSING_PERIOD_REF" }, { status: 400 });
   }
 
+  if (String(exportKind) === "quarterly_report") {
+    const { data: inst } = await supabase.from("institutions").select("name").eq("id", institutionId).maybeSingle();
+    return prepareQuarterlyReportJson({req,supabase,institutionId,institutionName:String(inst?.name || "Établissement"),academicYear,periodRef});
+  }
   if (!["xlsx", "csv"].includes(format)) {
     return NextResponse.json({ ok: false, error: "INVALID_FORMAT" }, { status: 400 });
   }
