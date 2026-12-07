@@ -317,6 +317,7 @@ const ORGANISATION_ITEMS: NavItem[] = [
    Groupe : Administration & services
 ========================= */
 const ADMIN_ITEMS: NavItem[] = [
+  { href: "/admin/personnel", label: "Personnel", Icon: Users },
   { href: "/admin/cartes-scolaires", label: "Cartes scolaires", Icon: ShieldCheck },
   {
     href: "/admin/communication",
@@ -1043,6 +1044,7 @@ export default function SidebarNav({ role }: { role: AppRole | null }) {
     if (isFinanceOnlyShell || isFinanceManager) return [...FINANCE_FULL_ITEMS, PARENT_CONNECT_ITEM];
 
     return [...ADMIN_ITEMS, ...(isEducator || isInfirmier ? [] : [PARENT_CONNECT_ITEM])].flatMap((item) => {
+      if (item.href === "/admin/personnel" && !isAdmin) return [];
       if (item.href === "/admin/cartes-scolaires" && !isAdmin && !isEducator) return [];
       if (item.href.startsWith("/admin/finance")) {
         if (isAdmin) return canGeneralDirectorViewFinance
