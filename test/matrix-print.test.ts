@@ -50,3 +50,10 @@ test("La matrice à l’écran utilise les mêmes abrégés et conserve les libe
   assert.ok(page.includes("{matrixPrintSubjectLabel(s.subject_name)}"));
   assert.ok(page.includes('...subjects.map((s) => s.subject_name || "Matière")'));
 });
+
+
+test("Les intitulés imprimés restent dans les cellules des matières", () => {
+  const page = readFileSync("src/app/admin/notes/matrices/page.tsx", "utf8");
+  assert.match(page, /th\.subject \{ font-size: 7\.5pt; white-space: normal; \}/);
+  assert.match(page, /th\.subject \.subject-label \{ display: block; max-width: 100%; white-space: normal; overflow-wrap: anywhere;/);
+});

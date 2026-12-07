@@ -777,7 +777,8 @@ tr { break-inside: avoid; page-break-inside: avoid; }
 th, td { border: .55pt solid #9ca3af; padding: 1.1pt 1.3pt; vertical-align: middle; line-height: 1.13; }
 th { background: #f3f4f6; color: #111827; font-size: 8.7pt; line-height: 1.08; white-space: nowrap; padding: 2pt .8pt; text-align: center; font-weight: 800; }
 th.component { background: #e5f5ec; }
-th.subject .subject-label { display: inline-block; white-space: nowrap; font-weight: 800; }
+th.subject { font-size: 7.5pt; white-space: normal; }
+th.subject .subject-label { display: block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-weight: 800; }
 tbody tr:nth-child(even) td { background: #f9fafb; }
 .num { text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: -.012em; }
 .student { font-weight: 700; font-size: 9.3pt; white-space: normal; word-break: normal; overflow-wrap: anywhere; text-align: left; }
