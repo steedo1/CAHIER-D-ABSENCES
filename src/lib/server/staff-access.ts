@@ -93,6 +93,7 @@ export type StaffTargetAccess =
 export async function getEditableStaffTarget(
   scope: StaffScope,
   profileId: string,
+  purpose: "identity" | "professional" = "identity",
 ): Promise<StaffTargetAccess> {
   if (!isValidUuid(profileId)) {
     return { ok: false, response: NextResponse.json({ error: "Compte invalide." }, { status: 400 }) };
@@ -117,7 +118,7 @@ export async function getEditableStaffTarget(
     links,
     scope.institutionId,
     String(profile.institution_id || ""),
-    scope.isSuperAdmin,
+    scope.isSuperAdmin || purpose === "professional",
   )) {
     return { ok: false, response: NextResponse.json({
       error: "Modification interdite : compte privilégié, partagé ou hors établissement.",
