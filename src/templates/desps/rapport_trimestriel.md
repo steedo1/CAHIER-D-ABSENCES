@@ -1,0 +1,7 @@
+# Rapport trimestriel
+
+Le fichier rapport_trimestriel.xlsx est dérivé du canevas fourni le 7 décembre 2026. Les neuf feuilles (dont deux masquées), cellules fusionnées, styles, marges, colonnes, dimensions et zone de texte sont conservés. Toutes les anciennes données d'exemple et les coordonnées de l'établissement d'origine ont été supprimées avant le dépôt public. Le moteur modifie uniquement les XML des cellules nécessaires, pas les styles. Les formules de pourcentage et des rubriques manuelles sont protégées contre les divisions par zéro et informations incomplètes.
+
+Le canevas couvre les niveaux secondaires 6e–Tle, séries indiquées dans ses tableaux principaux. A1/A2 sont regroupées en A. Les établissements avec des classes de niveaux non représentés (dont 1C/TC et primaire) reçoivent une erreur explicite plutôt qu'un export tronqué. Un modèle complémentaire ou adaptation des lignes et colonnes reste nécessaire. Les effectifs suivent les bulletins et listes actifs actuels. Les âges utilisent le 31 décembre de l'année scolaire de début, comme Rapport F. Les rubriques personnel, autorisations, CNPS, cas sociaux, fondateur et contacts personnels ne sont pas déduites : les champs manquants restent à compléter.
+
+Tests : scripts/test-quarterly-report.ts et scripts/test-quarterly-admin-workbook.ts. Vérifier les fichiers sur Excel et sur des établissements de test avant fusion.

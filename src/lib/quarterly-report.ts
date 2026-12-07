@@ -1,5 +1,5 @@
-export type ReportStudent = { average: number | null; gender: "F" | "M" | ""; assigned: boolean | null };
-export type ReportClass = { id: string; label: string; promotion: string; cycle: string; students: ReportStudent[] };
+export type ReportStudent = { average: number | null; gender: "F" | "M" | ""; assigned: boolean | null; age?: number | null; nationalityIvory?: boolean | null; repeater?: boolean | null };
+export type ReportClass = { id: string; label: string; promotion: string; cycle: string; templateLevel?: string; students: ReportStudent[] };
 export type ReportScope = "classes" | "promotions" | "cycles" | "institution";
 export type ReportRow = { label: string; scope: ReportScope; classes: number; enrolled: number; classed: number; nonClassed: number; girls: number; boys: number; unknownGender: number; average: number | null; success: number; borderline: number; low: number; successRate: number | null; borderlineRate: number | null; lowRate: number | null; assigned: number; unassigned: number; unknownAssignment: number };
 const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
