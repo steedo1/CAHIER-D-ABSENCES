@@ -2491,12 +2491,12 @@ function LegacyConseilClassePage() {
         }
         .pv-header { border-bottom: 1px solid var(--pv-grid); padding-bottom: 8px; }
         .pv-title {
-          margin-top: 10px; padding: 8px 10px; background: var(--pv-soft);
-          border-left: 4px solid var(--pv-accent); color: var(--pv-ink);
+          margin-top: 10px; padding: 8px 10px; background: var(--pv-ink);
+          border-bottom: 4px solid var(--pv-accent); color: #fff;
           font-size: 15px; font-weight: 800; line-height: 1.3; text-align: center;
         }
         .pv-brand-footer {
-          margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--pv-grid);
+          margin-top: 18px; padding-top: 6px; border-top: 2px solid var(--pv-accent);
           text-align: center; color: #657386; font-size: 9px; line-height: 1.35;
           break-inside: avoid; page-break-inside: avoid;
         }
@@ -2508,16 +2508,17 @@ function LegacyConseilClassePage() {
           word-break: normal; overflow-wrap: break-word; line-height: 1.3;
           font-variant-numeric: tabular-nums;
         }
-        .pv-grid-table th { background: var(--pv-head); color: var(--pv-ink); text-align: center; font-weight: 700; }
-        .pv-grid-table tbody tr:nth-child(even) { background: #f8fafc; }
+        .pv-grid-table th { background: var(--pv-accent); color: var(--pv-ink); text-align: center; font-weight: 700; }
+        .pv-grid-table tbody tr:nth-child(even) { background: #eef3f8; }
+        .pv-title, .pv-band, .pv-grid-table th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .pv-grid-table thead { display: table-header-group; }
         .pv-grid-table tr { break-inside: avoid; page-break-inside: avoid; }
         .pv-grid-table thead th { overflow-wrap: normal; }
         .pv-band {
-          background: transparent; color: var(--pv-band); font-weight: 800;
+          background: var(--pv-band); color: #fff; font-weight: 800;
           padding: 5px 8px; font-size: 12px; text-transform: uppercase;
           letter-spacing: .025em; border-left: 3px solid var(--pv-accent);
-          border-bottom: 1px solid var(--pv-grid);
+          border-bottom: 2px solid var(--pv-accent);
           break-after: avoid; page-break-after: avoid;
         }
         .pv-mini { font-size: 10.5px; }
