@@ -190,7 +190,7 @@ const MODE_LABELS: Record<StudentPalmaresMode, string> = {
 const MODE_DESCRIPTIONS: Record<StudentPalmaresMode, string> = {
   individual: "Tous les élèves remplissant automatiquement les règles de mérite et de conduite.",
   general: "Les trois premières places de la promotion, toutes classes confondues, selon la moyenne générale du bulletin.",
-  science: "Les trois premières places scientifiques de chaque classe, selon la moyenne pondérée des matières scientifiques."
+  science: "Les trois premières places scientifiques de chaque classe, selon la moyenne pondérée des matières scientifiques.",
   literature: "Les trois premières places littéraires de chaque classe, selon la moyenne pondérée des matières littéraires.",
 };
 
@@ -1099,7 +1099,13 @@ export default function DistinctionsStudentsPage() {
     if (document.fonts) await document.fonts.ready;
     const images = Array.from(document.querySelectorAll<HTMLImageElement>(".distinctions-print-zone img"));
     await Promise.race([Promise.allSettled(images.map((img) => img.decode())), new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
-    window.print();
+    // La zone imprimable est isolée du shell et de ses hauteurs de page.
+    document.body.classList.add("distinctions-printing");
+    try {
+      window.print();
+    } finally {
+      document.body.classList.remove("distinctions-printing");
+    }
   }
 
   if (loading) {
@@ -1131,7 +1137,7 @@ export default function DistinctionsStudentsPage() {
             min-height: 0 !important; overflow: visible !important; background: white !important;
             -webkit-print-color-adjust: exact; print-color-adjust: exact;
           }
-          body:has(> .distinctions-print-zone) > :not(.distinctions-print-zone) { display: none !important; }
+          body:has(> .distinctions-print-zone) > :not(.distinctions-print-zone), body.distinctions-printing > :not(.distinctions-print-zone) { display: none !important; }
           .distinctions-print-zone {
             display: block !important; position: static !important; inset: auto !important;
             width: 100% !important; height: auto !important; margin: 0 !important; padding: 0 !important;
@@ -1144,12 +1150,14 @@ export default function DistinctionsStudentsPage() {
           }
           .distinctions-print-zone .print-sheet + .print-sheet { break-before: page; page-break-before: always; }
           .distinctions-print-zone .certificate-sheet { max-width: 198mm; min-height: 278mm; padding: 10mm; }
-          .distinctions-print-zone .podium-sheet { max-width: 285mm; min-height: 190mm; padding: 10mm; }
+          .distinctions-print-zone .podium-sheet { max-width: 285mm; min-height: 0; padding: 10mm; }
           .distinctions-print-zone .podium-card { transform: none !important; box-shadow: none !important; min-width: 0; }
           .distinctions-print-zone .podium-card h3 { overflow-wrap: anywhere; }
           .distinctions-print-zone .podium-grid { gap: 3mm; margin-top: 6mm; }
-          .distinctions-print-zone .podium-signatures { padding-top: 4mm; }
+          .distinctions-print-zone .podium-signatures { margin-top: 5mm; padding-top: 2mm; }
           .distinctions-print-zone .podium-footer { margin-top: 3mm; }
+          .distinctions-print-zone .podium-card .bg-slate-950 { background: #f1f5f9 !important; color: #0f172a !important; }
+          .distinctions-print-zone .podium-card .text-slate-300 { color: #334155 !important; }
         }
       `}</style>
 
