@@ -20,3 +20,10 @@ export function buildQuarterlyReport(classes: ReportClass[]) {
   };
   return { classes: classes.map(c=>summarizeReport(c.label,"classes",[c])), promotions:group("promotions","promotion"), cycles:group("cycles","cycle"), institution:summarizeReport("Établissement","institution",classes) };
 }
+
+/** Le canevas reçu est exclusivement secondaire. Les niveaux non identifiés restent
+ * dans la sélection afin de provoquer une erreur explicite, plutôt qu'une omission. */
+export function isPrimaryOrPreschool(level: string | null | undefined): boolean {
+ const token=String(level||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+ return /^(cp[12]|ce[12]|cm[12]|maternelle|prescolaire|petitesection|moyennesection|grandesection)$/.test(token);
+}

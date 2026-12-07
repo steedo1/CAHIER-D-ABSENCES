@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
-import { buildQuarterlyReport, type ReportClass } from "@/lib/quarterly-report";
+import { buildQuarterlyReport, isPrimaryOrPreschool, type ReportClass } from "@/lib/quarterly-report";
 import { fillQuarterlyAdministrativeWorkbook } from "@/lib/quarterly-admin-workbook";
 
 type Role = "super_admin" | "admin" | "educator" | "teacher" | "parent" | string;
@@ -4209,9 +4209,14 @@ async function prepareQuarterlyReportJson(params: { req: NextRequest; supabase: 
   if (!period || period.requestedKind !== "period" || period.academicYear !== academicYear) return NextResponse.json({ok:false,error:"INVALID_PERIOD_REF"},{status:400});
   const loaded = await loadClasses({supabase,institutionId,academicYear,classId:""});
   if (loaded.error || !loaded.classes.length) return NextResponse.json({ok:false,error:loaded.error || "NO_CLASSES_FOUND"},{status:loaded.error ? 500 : 404});
+  const administrative=req.nextUrl.searchParams.get("report_format")==="administrative";
+  // Le clic explicite sur le canevas secondaire exclut uniquement les niveaux
+  // primaire/maternelle identifiés. Les niveaux secondaires inconnus restent contrôlés.
+  const selectedClasses=administrative ? loaded.classes.filter(cls=>!isPrimaryOrPreschool(cls.level)) : loaded.classes;
+  if(!selectedClasses.length)return NextResponse.json({ok:false,error:"NO_SECONDARY_CLASSES",message:"Ce canevas est destiné au secondaire. Aucun niveau secondaire n’a été trouvé."},{status:422});
   const data: ReportClass[] = [];
   const seen = new Set<string>();
-  for (const cls of loaded.classes) {
+  for (const cls of selectedClasses) {
     const bulletin = await fetchBulletinForClass({req,classId:cls.id,from:period.bulletinFrom,to:period.bulletinTo});
     if (!bulletin || !Array.isArray(bulletin.items)) return NextResponse.json({ok:false,error:"BULLETIN_UNAVAILABLE",classLabel:cls.label},{status:502});
     const level = normalizeLevel(cls.level);
@@ -4224,7 +4229,7 @@ async function prepareQuarterlyReportJson(params: { req: NextRequest; supabase: 
       promotion = level + (s ? " " + s : " (série non précisée)");
     }
     if (primaryLevel) promotion=primaryLevel.toUpperCase();
-    const cycle = primaryLevel ? "Primaire" : isFirstCycleLevel(cls.level) || officialCycleKey(track)==="first" ? "1er cycle" : ["seconde","première","terminale"].includes(level) || officialCycleKey(track)==="second" ? "2nd cycle" : "Cycle non renseigné";
+    const cycle = primaryLevel ? "Primaire" : isPrimaryOrPreschool(cls.level) ? "Maternelle" : isFirstCycleLevel(cls.level) || officialCycleKey(track)==="first" ? "1er cycle" : ["seconde","première","terminale"].includes(level) || officialCycleKey(track)==="second" ? "2nd cycle" : "Cycle non renseigné";
     const officialCode=officialTrackToRapportClassCode(cls.official_track_code);
     const series = extractSeriesFromClass(cls).toUpperCase();
     const labelTrack=normalizeOfficialTrackCode(cls.label||cls.code);
@@ -4251,7 +4256,7 @@ async function prepareQuarterlyReportJson(params: { req: NextRequest; supabase: 
     }
     data.push({id:cls.id,label:String(cls.label||cls.code||"Classe"),promotion,cycle,templateLevel,students});
   }
-  if (req.nextUrl.searchParams.get("report_format")==="administrative") {
+  if (administrative) {
     const periodText=normalizeForMatch([period.bulletinPeriod.code,period.bulletinPeriod.label,period.bulletinPeriod.short_label].filter(Boolean).join(" "));
     const term:1|2|3|null=/(^|\s)(t1|trim1|trim\s*1|trimestre1|trimestre\s*1|1er|1ere|premier|premiere)(\s|$)/.test(periodText)?1:/(^|\s)(t2|trim2|trim\s*2|trimestre2|trimestre\s*2|2e|2eme|deuxieme)(\s|$)/.test(periodText)?2:/(^|\s)(t3|trim3|trim\s*3|trimestre3|trimestre\s*3|3e|3eme|troisieme)(\s|$)/.test(periodText)?3:null;
     if(!term)return NextResponse.json({ok:false,error:"NOT_A_TRIMESTER"},{status:400});

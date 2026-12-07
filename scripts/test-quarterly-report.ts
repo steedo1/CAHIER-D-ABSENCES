@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildQuarterlyReport, type ReportClass } from "../src/lib/quarterly-report";
+import { buildQuarterlyReport, isPrimaryOrPreschool, type ReportClass } from "../src/lib/quarterly-report";
 const classes:ReportClass[]=[{id:"a",label:"6e 1",promotion:"6ème",cycle:"1er cycle",students:[{average:20,gender:"F",assigned:true}]},{id:"b",label:"6e 2",promotion:"6ème",cycle:"1er cycle",students:[{average:0,gender:"M",assigned:false},{average:8.5,gender:"",assigned:null},{average:null,gender:"F",assigned:true}]}];
 const result=buildQuarterlyReport(classes);
 assert.equal(result.institution.enrolled,4);
@@ -14,3 +14,8 @@ assert.equal(result.institution.unknownAssignment,1);
 assert.equal(result.promotions[0].average,9.5);
 assert.equal(buildQuarterlyReport([]).institution.average,null);
 console.log("quarterly report: OK");
+
+assert.equal(isPrimaryOrPreschool("CP1"),true);
+assert.equal(isPrimaryOrPreschool("Maternelle"),true);
+assert.equal(isPrimaryOrPreschool("1ère C"),false);
+assert.equal(isPrimaryOrPreschool(null),false);
