@@ -87,7 +87,8 @@ export function renderProfessionalCard(d: PDFKit.PDFDocument, card: Professional
   label(d, school.website || "", 4, 51.1, 77, 5.2, "#FFFFFF");
   if (preview) {
     d.save().opacity(.23).rotate(-23, { origin: [mm(42.8), mm(27)] });
-    label(d, "APERÇU", 11, 25, 63, 26, navy, true, "center");
+    d.font("Helvetica-Bold").fontSize(26).fillColor(navy)
+      .text("APERÇU", mm(11), mm(23), { width: mm(63), align: "center", lineBreak: false });
     d.restore();
   }
   d.restore();
