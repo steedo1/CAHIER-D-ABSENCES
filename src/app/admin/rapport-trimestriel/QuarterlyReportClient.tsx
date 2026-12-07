@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { FileSpreadsheet, Printer, BarChart3, RefreshCw } from "lucide-react";
 import type { ReportRow } from "@/lib/quarterly-report";
-type Period={id:string;year:string;label:string};
+type Period={id:string;year:string;label:string;start:string;end:string};
+function choosePeriod(periods:Period[],year:string){const today=new Date().toISOString().slice(0,10);const candidates=periods.filter(p=>p.year===year);return candidates.find(p=>p.start<=today&&today<p.end)?.id||candidates.find(p=>p.start<=today)?.id||candidates[candidates.length-1]?.id||"";}
 type Report={institutionName:string;academicYear:string;periodLabel:string;classes:ReportRow[];promotions:ReportRow[];cycles:ReportRow[];institution:ReportRow};
 const fmt=(n:number|null)=>n===null?"—":n.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2});
 const pct=(n:number|null)=>n===null?"—":fmt(n)+" %";
@@ -11,7 +12,7 @@ const cells=(r:ReportRow)=>[r.label,r.classes,r.enrolled,r.classed,r.nonClassed,
 export default function QuarterlyReportClient({periods}:{periods:Period[]}) {
  const years=Array.from(new Set(periods.map(p=>p.year)));
  const [year,setYear]=useState(years[0]||"");
- const [periodId,setPeriodId]=useState(periods.find(p=>p.year===years[0])?.id||"");
+ const [periodId,setPeriodId]=useState(choosePeriod(periods,years[0]||""));
  const [report,setReport]=useState<Report|null>(null);
  const [scope,setScope]=useState<"classes"|"promotions"|"cycles">("classes");
  const [loading,setLoading]=useState(false);
@@ -57,17 +58,17 @@ export default function QuarterlyReportClient({periods}:{periods:Period[]}) {
  <div className="flex flex-wrap gap-2 print:hidden" role="group" aria-label="Type de rapport">{(["bilan","administratif"] as const).map(t=><button key={t} onClick={()=>{setTab(t);setError("");}} className={button+(tab===t?" bg-slate-900 text-white":" border bg-white text-slate-800")} aria-pressed={tab===t}>{t==="bilan"?"Bilan des résultats":"Rapport administratif"}</button>)}</div>
  <section className="rounded-2xl border bg-white p-4 print:hidden">
  <div className="grid gap-3 sm:grid-cols-3">
- <label className="text-sm font-semibold">Année scolaire<select className={input} value={year} disabled={loading||downloading} onChange={e=>{setYear(e.target.value);setPeriodId(periods.find(p=>p.year===e.target.value)?.id||"");setReport(null);setError("");}}>{years.map(y=><option key={y}>{y}</option>)}</select></label>
+ <label className="text-sm font-semibold">Année scolaire<select className={input} value={year} disabled={loading||downloading} onChange={e=>{setYear(e.target.value);setPeriodId(choosePeriod(periods,e.target.value));setReport(null);setError("");}}>{years.map(y=><option key={y}>{y}</option>)}</select></label>
  <label className="text-sm font-semibold">Période<select className={input} value={periodId} disabled={loading||downloading} onChange={e=>{setPeriodId(e.target.value);setReport(null);setError("");}}>{periods.filter(p=>p.year===year).map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
  <div className="flex items-end">{tab==="bilan"?<button className={button+" bg-emerald-700 text-white"} disabled={loading||!periodId} onClick={load}><RefreshCw className="h-4 w-4"/>{loading?"Calcul en cours…":"Afficher le bilan"}</button>:<button className={button+" bg-emerald-700 text-white"} disabled={downloading||!periodId} onClick={exportAdministrative}><FileSpreadsheet className="h-4 w-4"/>{downloading?"Génération…":"Télécharger le rapport secondaire"}</button>}</div>
  </div></section>
  {error&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
- {tab==="administratif"&&<section className="rounded-2xl border bg-white p-5"><h2 className="font-bold text-lg">Canevas administratif — secondaire</h2><p className="mt-2 text-sm text-slate-600">Le fichier conserve les neuf feuilles du modèle transmis. Les résultats, effectifs et données démographiques disponibles sont renseignés. Les champs non disponibles (personnel, cas sociaux, données individuelles manquantes) restent à compléter. Âges au 31 décembre de l’année de début de l’année scolaire. Ce modèle couvre exclusivement le secondaire (6e à Terminale) : le primaire et la maternelle n’y sont pas inclus. Le bilan des résultats reste disponible pour tous les niveaux. Si une série secondaire n’est pas prévue dans le canevas, un message signale les classes concernées et aucun fichier incomplet n’est généré.</p></section>}
+ {tab==="administratif"&&<section className="rounded-2xl border bg-white p-5"><h2 className="font-bold text-lg">Canevas administratif — secondaire</h2><p className="mt-2 text-sm text-slate-600">Le fichier conserve les neuf feuilles du modèle transmis. Les résultats, effectifs et données démographiques disponibles sont renseignés. Les champs non disponibles (personnel, cas sociaux, données individuelles manquantes) restent à compléter. Âges au 31 décembre de l’année de début de l’année scolaire. Ce modèle couvre exclusivement le secondaire (6e à Terminale) : le primaire et la maternelle n’y sont pas inclus. Le bilan des résultats reste disponible pour tous les niveaux. Les lignes du canevas original suivent les classes physiques (les séries individuelles sont détaillées dans le bilan). Si une classe secondaire n’est pas prévue dans le canevas, un message la signale.</p></section>}
  {tab==="bilan"&&report&&<><div className="text-sm font-semibold">{report.institutionName} · {report.academicYear} · {report.periodLabel}</div>
  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[["Inscrits",report.institution.enrolled],["Classés",report.institution.classed],["Moyenne générale",fmt(report.institution.average)],["Taux de réussite",pct(report.institution.successRate)]].map(([label,value])=><div className="rounded-2xl border bg-white p-4" key={label}><p className="text-xs text-slate-600">{label}</p><p className="mt-1 text-2xl font-bold text-slate-900">{value}</p></div>)}</div>
  <div className="flex flex-wrap gap-2 print:hidden">{(["classes","promotions","cycles"] as const).map(s=><button key={s} onClick={()=>setScope(s)} className={button+(scope===s?" bg-slate-900 text-white":" border bg-white text-slate-800")} aria-pressed={scope===s}>{s==="classes"?"Classes":s==="promotions"?"Promotions":"Cycles"}</button>)}<button onClick={exportExcel} className={button+" bg-emerald-700 text-white"}><FileSpreadsheet className="h-4 w-4"/>Excel</button><button onClick={()=>window.print()} className={button+" border bg-white"}><Printer className="h-4 w-4"/>Imprimer / PDF</button></div>
  <div className="overflow-x-auto rounded-2xl border bg-white"><table className="min-w-full text-sm"><thead className="bg-slate-100"><tr>{cols.map(c=><th key={c} className="whitespace-nowrap px-3 py-3 text-right first:text-left">{c}</th>)}</tr></thead><tbody>{[...report[scope],report.institution].map((r,i)=><tr key={r.scope+":"+i} className={r.scope==="institution"?"border-t bg-emerald-50 font-bold":"border-t"}>{cells(r).map((v,j)=><td key={j} className="whitespace-nowrap px-3 py-2 text-right first:text-left">{j===5?fmt(v as number|null):[7,9,11].includes(j)?pct(v as number|null):v}</td>)}</tr>)}</tbody></table></div>
- <p className="text-xs text-slate-600">Les pourcentages et moyennes sont calculés sur les élèves classés. Les séries A1 et A2 sont regroupées en A pour ce bilan. Les autres séries suivent les données de classe disponibles.</p>
+ <p className="text-xs text-slate-600">Les pourcentages et moyennes sont calculés sur les élèves classés. Les promotions utilisent la série individuelle inscrite au dossier de l’élève, à défaut la série de sa classe. Une classe mixte peut figurer dans plusieurs promotions sans double comptage des élèves.</p>
  </>}
  </main>;
 }

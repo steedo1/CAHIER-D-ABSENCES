@@ -1,4 +1,4 @@
-export type ReportStudent = { average: number | null; gender: "F" | "M" | ""; assigned: boolean | null; age?: number | null; nationalityIvory?: boolean | null; repeater?: boolean | null };
+export type ReportStudent = { average: number | null; gender: "F" | "M" | ""; assigned: boolean | null; age?: number | null; nationalityIvory?: boolean | null; repeater?: boolean | null; promotion?: string };
 export type ReportClass = { id: string; label: string; promotion: string; cycle: string; templateLevel?: string; students: ReportStudent[] };
 export type ReportScope = "classes" | "promotions" | "cycles" | "institution";
 export type ReportRow = { label: string; scope: ReportScope; classes: number; enrolled: number; classed: number; nonClassed: number; girls: number; boys: number; unknownGender: number; average: number | null; success: number; borderline: number; low: number; successRate: number | null; borderlineRate: number | null; lowRate: number | null; assigned: number; unassigned: number; unknownAssignment: number };
@@ -15,7 +15,16 @@ export function summarizeReport(label: string, scope: ReportScope, classes: Repo
 export function buildQuarterlyReport(classes: ReportClass[]) {
   const group = (scope: "promotions" | "cycles", key: "promotion" | "cycle") => {
     const map = new Map<string, ReportClass[]>();
-    for(const c of classes) { const k=c[key]; const list=map.get(k) || []; list.push(c); map.set(k,list); }
+    for(const c of classes) {
+      if (key === "cycle") {
+        const list=map.get(c.cycle)||[];list.push(c);map.set(c.cycle,list);
+      } else {
+        const parts=new Map<string,ReportStudent[]>();
+        for(const s of c.students){const label=s.promotion||c.promotion;const list=parts.get(label)||[];list.push(s);parts.set(label,list);}
+        if(!parts.size)parts.set(c.promotion,[]);
+        for(const [label,students] of parts){const list=map.get(label)||[];list.push({...c,students});map.set(label,list);}
+      }
+    }
     return Array.from(map, ([label, list]) => summarizeReport(label, scope, list));
   };
   return { classes: classes.map(c=>summarizeReport(c.label,"classes",[c])), promotions:group("promotions","promotion"), cycles:group("cycles","cycle"), institution:summarizeReport("Établissement","institution",classes) };

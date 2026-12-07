@@ -19,3 +19,13 @@ assert.equal(isPrimaryOrPreschool("CP1"),true);
 assert.equal(isPrimaryOrPreschool("Maternelle"),true);
 assert.equal(isPrimaryOrPreschool("1ère C"),false);
 assert.equal(isPrimaryOrPreschool(null),false);
+
+const mixed:ReportClass[]=[{id:"mixed",label:"1A",promotion:"1èreA2",cycle:"2nd cycle",templateLevel:"1A",students:[{average:14,gender:"F",assigned:true,promotion:"1èreA1"},{average:8,gender:"M",assigned:false,promotion:"1èreA2"},{average:null,gender:"F",assigned:true,promotion:"1èreA2"}]},{id:"other",label:"TD",promotion:"TleD",cycle:"2nd cycle",templateLevel:"TD",students:[{average:11,gender:"M",assigned:true,promotion:"TleC"},{average:9,gender:"F",assigned:false,promotion:"TleD"}]}];
+const mixedResult=buildQuarterlyReport(mixed);
+assert.equal(mixedResult.classes.length,2);
+assert.equal(mixedResult.institution.enrolled,5);
+assert.equal(mixedResult.promotions.reduce((n,p)=>n+p.enrolled,0),5);
+assert.equal(mixedResult.promotions.find(p=>p.label==="1èreA1")?.average,14);
+assert.equal(mixedResult.promotions.find(p=>p.label==="1èreA2")?.enrolled,2);
+assert.equal(mixedResult.promotions.find(p=>p.label==="TleC")?.enrolled,1);
+assert.equal(mixedResult.cycles[0].classes,2);

@@ -10,5 +10,5 @@ export default async function QuarterlyReportPage() {
  if(!role?.institution_id) redirect("/admin/dashboard");
  const {data:periods,error}=await supabase.from("grade_periods").select("id,academic_year,label,short_label,code,start_date,end_date").eq("institution_id",role.institution_id).order("start_date",{ascending:false});
  if(error) return <p role="alert">Impossible de charger les périodes.</p>;
- return <QuarterlyReportClient periods={(periods||[]).map(p=>({id:String(p.id),year:String(p.academic_year||""),label:String(p.label||p.short_label||p.code||"Période")})).filter(p=>p.year)}/>;
+ return <QuarterlyReportClient periods={(periods||[]).map(p=>({id:String(p.id),year:String(p.academic_year||""),label:String(p.label||p.short_label||p.code||"Période"),start:String(p.start_date||""),end:String(p.end_date||"")})).filter(p=>p.year)}/>;
 }

@@ -4241,8 +4241,19 @@ async function prepareQuarterlyReportJson(params: { req: NextRequest; supabase: 
       const classSeries=series || (/^(?:1ere|1re|1|terminale|tle|t|2nde|2de|2)(a|c|d)/.exec(labelTrack)?.[1]||"").toUpperCase();
       if(prefix&&/^[ACD](?:[12])?$/.test(classSeries))templateLevel=prefix+classSeries[0];
     }
-    if(templateLevel==="1A")promotion="1ère A";
-    if(templateLevel==="TA")promotion="Tle A";
+
+    // Compare the active roster with the bulletin response and use the student's
+    // actual academic track rather than the physical class's default track.
+    const {data:enrollments,error:enrollError}=await supabase.from("class_enrollments").select("student_id,official_track_code").eq("class_id",cls.id).is("end_date",null).order("student_id",{ascending:true}).range(0,999);
+    if(enrollError || !enrollments || enrollments.length>=1000)return NextResponse.json({ok:false,error:"ACTIVE_ROSTER_UNAVAILABLE",classLabel:cls.label},{status:502});
+    const roster=new Map<string,string>();
+    for(const entry of enrollments){
+      const id=String(entry.student_id||"");
+      const code=normalizeOfficialTrackCode(entry.official_track_code);
+      if(!id||(roster.has(id)&&roster.get(id)!==code))return NextResponse.json({ok:false,error:"AMBIGUOUS_ENROLLMENT",classLabel:cls.label},{status:409});
+      roster.set(id,code);
+    }
+    if(bulletin.items.length!==roster.size || bulletin.items.some(item=>!roster.has(String(item.student_id))))return NextResponse.json({ok:false,error:"ROSTER_MISMATCH",classLabel:cls.label},{status:409});
     const students: ReportClass["students"] = [];
     for (const item of bulletin.items) {
       const id=String(item.student_id || "");
@@ -4252,7 +4263,10 @@ async function prepareQuarterlyReportJson(params: { req: NextRequest; supabase: 
       const age=ageAtAcademicYear(getStudentBirthdate(null,item),academicYear);
       const nationality=normalizeOfficialTrackCode(item.nationality);
       const nationalityIvory=!nationality||["nonrenseigne","nonrenseignee","inconnue","inconnu","autre","na","nc"].includes(nationality)?null:["ci","civ","cotedivoire","ivoirien","ivoirienne","ivoire"].includes(nationality);
-      students.push({average:avg,gender:getStudentGender({item}),assigned:typeof item.is_affecte==="boolean" ? item.is_affecte : null,age:typeof age==="number"?age:null,nationalityIvory,repeater:typeof item.is_repeater==="boolean"?item.is_repeater:null});
+      const actualTrack=roster.get(id)||"";
+      const actualPromotion=actualTrack ? officialTrackToDespsLevel(actualTrack) : "";
+      const studentPromotion=actualPromotion || (actualTrack ? "Série non reconnue ("+actualTrack+")" : promotion);
+      students.push({average:avg,gender:getStudentGender({item}),assigned:typeof item.is_affecte==="boolean" ? item.is_affecte : null,age:typeof age==="number"?age:null,nationalityIvory,repeater:typeof item.is_repeater==="boolean"?item.is_repeater:null,promotion:studentPromotion});
     }
     data.push({id:cls.id,label:String(cls.label||cls.code||"Classe"),promotion,cycle,templateLevel,students});
   }
