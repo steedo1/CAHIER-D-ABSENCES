@@ -11,6 +11,7 @@ const EXACT_PATHS = new Set([
   "/admin/conduite",
   "/admin/notes/conseil-classe",
   "/admin/notes/bilan",
+  "/admin/rapport-trimestriel",
   "/admin/notes/matrices",
   "/admin/notes/matrice-annuelle",
   "/admin/notes/non-classes",

@@ -1,0 +1,34 @@
+name: Quarterly report production tests
+on:
+  push:
+    branches: [feat/rapport-trimestriel-production]
+  pull_request:
+    paths:
+      - 'src/lib/quarterly-*.ts'
+      - 'src/app/admin/rapport-trimestriel/**'
+      - 'src/app/api/admin/exports/quarterly-report/**'
+      - 'src/templates/desps/rapport_trimestriel.xlsx'
+      - 'scripts/test-quarterly-*.ts'
+permissions:
+  contents: read
+jobs:
+  quarterly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --include=dev
+      - name: Run isolated tests
+        run: |
+          node --import tsx scripts/test-quarterly-report.ts
+          node --import tsx scripts/test-quarterly-admin-workbook.ts
+          node --import tsx scripts/test-quarterly-report-source.ts
+      - name: Existing DESPS and school reports regression tests
+        run: |
+          npm run test:desps
+          node --import tsx --test test/school-results-reports.test.ts
+      - run: npm run typecheck
