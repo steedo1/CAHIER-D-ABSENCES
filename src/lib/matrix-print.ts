@@ -18,16 +18,16 @@ const ABBREVIATIONS: Array<[RegExp, string]> = [
   [/^COMPOSITION FRANCAISE$/, "CF"],
   [/^EXPRESSION ORALE$/, "E.O."],
   [/^EXPRESSION ECRITE$/, "E.E."],
-  [/^(EDUCATION PHYSIQUE ET SPORTIVE|EPS)$/, "EPS"],
+  [/^(EDUCATION PHYSIQUE (?:ET )?SPORTIVE|EPS)$/, "EPS"],
   [/^(EDUCATION AUX DROITS DE L HOMME ET A LA CITOYENNETE|EDUCATION AUX DROITS HUMAINS ET A LA CITOYENNETE|EDHC)$/, "EDHC"],
   [/^(SCIENCES DE LA VIE ET DE LA TERRE|SCIENCES DE LA VIE ET LA TERRE|SVT)$/, "SVT"],
   [/^(HISTOIRE GEOGRAPHIE|HISTOIRE ET GEOGRAPHIE|HG)$/, "HG"],
-  [/^(PHYSIQUE CHIMIE|SCIENCES PHYSIQUES|PC)$/, "PC"],
+  [/^(PHYSIQUE (?:ET )?CHIMIE|SCIENCES PHYSIQUES|PC)$/, "PC"],
   [/^HISTOIRE$/, "HIST"],
   [/^GEOGRAPHIE$/, "GEO"],
   [/^PHILOSOPHIE$/, "PHILO"],
   [/^LATIN$/, "LAT"],
-  [/^EDUCATION MUSICALE$/, "EM"],
+  [/^(MUSIQUE|MUS|EDUCATION MUSICALE)$/, "MUS"],
   [/^ARTS PLASTIQUES$/, "AP"],
   [/^(TECHNOLOGIE DE L INFORMATION ET DE LA COMMUNICATION|TECHNOLOGIES DE L INFORMATION ET DE LA COMMUNICATION POUR L ENSEIGNEMENT|TICE)$/, "TICE"],
   [/^INFORMATIQUE$/, "INFO"],
@@ -51,7 +51,7 @@ const ABBREVIATIONS: Array<[RegExp, string]> = [
 const IGNORE_WORDS = new Set(["DE", "DU", "DES", "D", "LA", "LE", "LES", "ET", "A", "L", "EN", "AUX"]);
 
 /**
- * Libellé abrégé à l'impression uniquement : les matières officielles,
+ * Libellé abrégé pour l’affichage et l'impression : les matières officielles,
  * leurs identifiants, les calculs et les en-têtes CSV restent inchangés.
  */
 export function matrixPrintSubjectLabel(label: string | null | undefined): string {

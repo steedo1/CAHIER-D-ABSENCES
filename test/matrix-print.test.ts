@@ -10,6 +10,8 @@ test("Les abrégés scolaires usuels restent compréhensibles", () => {
     ["Composition française", "CF"], ["↳ Expression orale", "↳ E.O."],
     ["Expression écrite", "E.E."], ["Éducation physique et sportive", "EPS"],
     ["EDHC", "EDHC"], ["Histoire-Géographie", "HG"], ["Sciences de la vie et de la Terre", "SVT"],
+    ["Education Physique Sportive", "EPS"], ["MUSIQUE", "MUS"], ["Musique", "MUS"],
+    ["Éducation musicale", "MUS"], ["Physique-Chimie", "PC"], ["Physique et chimie", "PC"],
     ["Conduite", "COND"], ["↳ Grammaire", "↳ GRAM"],
     ["Orthographe-Grammaire", "GR"], ["Orthographe et grammaire", "GR"],
     ["↳ Orthographe-Grammaire", "↳ GR"],
@@ -39,4 +41,12 @@ test("La matrice trimestrielle A4 imprime les noms complets et un vrai pied de p
   assert.match(page, /thead \{ display: table-header-group;/);
   assert.match(page, /white-space: nowrap; font-variant-numeric: tabular-nums/);
   assert.match(page, /matrixPrintSubjectLabel\(fullLabel\)\.replace/);
+});
+
+
+test("La matrice à l’écran utilise les mêmes abrégés et conserve les libellés complets en infobulle et CSV", () => {
+  const page = readFileSync("src/app/admin/notes/matrices/page.tsx", "utf8");
+  assert.ok(page.includes('title={s.subject_name || "Matière"}'));
+  assert.ok(page.includes("{matrixPrintSubjectLabel(s.subject_name)}"));
+  assert.ok(page.includes('...subjects.map((s) => s.subject_name || "Matière")'));
 });

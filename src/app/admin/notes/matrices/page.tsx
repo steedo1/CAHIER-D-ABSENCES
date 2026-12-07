@@ -900,7 +900,7 @@ tbody tr:nth-child(even) td { background: #f9fafb; }
                 <th className="sticky left-0 z-10 bg-slate-50 px-3 py-2">N°</th>
                 <th className="px-3 py-2">Matricule</th>
                 <th className="sticky left-12 z-10 min-w-[220px] bg-slate-50 px-3 py-2">Nom et prénoms</th>
-                {subjects.map((s) => <th key={s.subject_id} className="px-3 py-2 text-right">{s.subject_name || "Matière"}</th>)}
+                {subjects.map((s) => <th key={s.subject_id} title={s.subject_name || "Matière"} scope="col" className="whitespace-nowrap px-2 py-2 text-right">{matrixPrintSubjectLabel(s.subject_name)}</th>)}
                 <th className="px-3 py-2 text-right">Moy. générale</th>
                 <th className="px-3 py-2 text-right">Rang</th>
               </tr>
@@ -911,7 +911,7 @@ tbody tr:nth-child(even) td { background: #f9fafb; }
                   <td className="sticky left-0 bg-white px-3 py-2 font-black text-slate-900">{idx + 1}</td>
                   <td className="px-3 py-2 text-slate-600">{row.matricule || "—"}</td>
                   <td className="sticky left-12 min-w-[220px] bg-white px-3 py-2 font-bold text-slate-900">{row.full_name}</td>
-                  {subjects.map((s) => <td key={`${row.student_id}-${s.subject_id}`} className="px-3 py-2 text-right font-semibold text-slate-700">{formatAvg(row.averages[s.subject_id])}</td>)}
+                  {subjects.map((s) => <td key={`${row.student_id}-${s.subject_id}`} className="px-2 py-2 text-right font-semibold tabular-nums text-slate-700">{formatAvg(row.averages[s.subject_id])}</td>)}
                   <td className="px-3 py-2 text-right font-black text-emerald-700">{formatAvg(row.general_avg)}</td>
                   <td className="px-3 py-2 text-right font-black text-slate-900">{rankLabel(row.rank)}</td>
                 </tr>
