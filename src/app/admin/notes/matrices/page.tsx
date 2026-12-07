@@ -901,7 +901,7 @@ tbody tr:nth-child(even) td { background: #f9fafb; }
                 <th className="sticky left-0 z-10 bg-slate-50 px-3 py-2">N°</th>
                 <th className="px-3 py-2">Matricule</th>
                 <th className="sticky left-12 z-10 min-w-[220px] bg-slate-50 px-3 py-2">Nom et prénoms</th>
-                {subjects.map((s) => <th key={s.subject_id} title={s.subject_name || "Matière"} scope="col" className="whitespace-nowrap px-2 py-2 text-right">{matrixPrintSubjectLabel(s.subject_name)}</th>)}
+                {subjects.map((s) => <th key={s.subject_id} title={s.subject_name || "Matière"} scope="col" className="whitespace-nowrap px-2 py-2 text-right">{s.subject_name || "Matière"}</th>)}
                 <th className="px-3 py-2 text-right">Moy. générale</th>
                 <th className="px-3 py-2 text-right">Rang</th>
               </tr>
