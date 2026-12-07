@@ -229,6 +229,7 @@ const FILE_CORRESPONDENCE_ITEMS: NavItem[] = [
     label: "Export DESPS",
     Icon: FileSpreadsheet,
   },
+  { href: "/admin/rapport-trimestriel", label: "Rapport trimestriel", Icon: FileText },
   {
     href: "/admin/notes/conseil-classe",
     label: "Conseil de classe",

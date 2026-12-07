@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
+import { buildQuarterlyReport, isPrimaryOrPreschool, type ReportClass } from "@/lib/quarterly-report";
+import { fillQuarterlyAdministrativeWorkbook } from "@/lib/quarterly-admin-workbook";
 
 type Role = "super_admin" | "admin" | "educator" | "teacher" | "parent" | string;
 
@@ -4200,6 +4202,99 @@ async function sendPreparedWorkbook(prepared: PreparedWorkbook, format: ExportFo
   }
 }
 
+
+async function prepareQuarterlyReportJson(params: { req: NextRequest; supabase: Awaited<ReturnType<typeof getSupabaseServerClient>>; institutionId: string; institutionName: string; academicYear: string; periodRef: string }) {
+  const { req, supabase, institutionId, institutionName, academicYear, periodRef } = params;
+  const period = await resolvePeriod({supabase,institutionId,academicYear,periodRef});
+  if (!period || period.requestedKind !== "period" || period.academicYear !== academicYear) return NextResponse.json({ok:false,error:"INVALID_PERIOD_REF"},{status:400});
+  const loaded = await loadClasses({supabase,institutionId,academicYear,classId:""});
+  if (loaded.error || !loaded.classes.length) return NextResponse.json({ok:false,error:loaded.error || "NO_CLASSES_FOUND"},{status:loaded.error ? 500 : 404});
+  const administrative=req.nextUrl.searchParams.get("report_format")==="administrative";
+  // Le clic explicite sur le canevas secondaire exclut uniquement les niveaux
+  // primaire/maternelle identifiés. Les niveaux secondaires inconnus restent contrôlés.
+  const selectedClasses=administrative ? loaded.classes.filter(cls=>!isPrimaryOrPreschool(cls.level)) : loaded.classes;
+  if(!selectedClasses.length)return NextResponse.json({ok:false,error:"NO_SECONDARY_CLASSES",message:"Ce canevas est destiné au secondaire. Aucun niveau secondaire n’a été trouvé."},{status:422});
+  const data: ReportClass[] = [];
+  const seen = new Set<string>();
+  for (const cls of selectedClasses) {
+    const bulletin = await fetchBulletinForClass({req,classId:cls.id,from:period.bulletinFrom,to:period.bulletinTo});
+    if (!bulletin || !Array.isArray(bulletin.items)) return NextResponse.json({ok:false,error:"BULLETIN_UNAVAILABLE",classLabel:cls.label},{status:502});
+    const level = normalizeLevel(cls.level);
+    const track = officialTrackToDespsLevel(cls.official_track_code);
+    const primary = normalizeOfficialTrackCode(cls.level || cls.label);
+    const primaryLevel = ["cp1","cp2","ce1","ce2","cm1","cm2"].find(p=>primary===p || primary.startsWith(p));
+    let promotion = track || displayLevelForDsps(cls) || "Niveau non renseigné";
+    if (!track && ["seconde","première","terminale"].includes(level)) {
+      const s = extractSeriesFromClass(cls);
+      promotion = level + (s ? " " + s : " (série non précisée)");
+    }
+    if (primaryLevel) promotion=primaryLevel.toUpperCase();
+    const cycle = primaryLevel ? "Primaire" : isPrimaryOrPreschool(cls.level) ? "Maternelle" : isFirstCycleLevel(cls.level) || officialCycleKey(track)==="first" ? "1er cycle" : ["seconde","première","terminale"].includes(level) || officialCycleKey(track)==="second" ? "2nd cycle" : "Cycle non renseigné";
+    const officialCode=officialTrackToRapportClassCode(cls.official_track_code);
+    const series = extractSeriesFromClass(cls).toUpperCase();
+    const labelTrack=normalizeOfficialTrackCode(cls.label||cls.code);
+    let templateLevel: string | undefined;
+    if (["6e","5e","4e","3e"].includes(level)) templateLevel=level[0];
+    else if (officialCode) templateLevel=({"6è":"6","5è":"5","4è":"4","3è":"3","2NDEA":"2A","2NDEC":"2C","1EREA":"1A","1EREC":"1C","1ERED":"1D","TA":"TA","TC":"TC","TD":"TD"} as Record<string,string>)[officialCode];
+    else {
+      const prefix=level==="seconde"?"2":level==="première"?"1":level==="terminale"?"T":"";
+      const classSeries=series || (/^(?:1ere|1re|1|terminale|tle|t|2nde|2de|2)(a|c|d)/.exec(labelTrack)?.[1]||"").toUpperCase();
+      if(prefix&&/^[ACD](?:[12])?$/.test(classSeries))templateLevel=prefix+classSeries[0];
+    }
+
+    // Compare the active roster with the bulletin response and use the student's
+    // actual academic track rather than the physical class's default track.
+    const {data:enrollments,error:enrollError}=await supabase.from("class_enrollments").select("student_id,official_track_code").eq("class_id",cls.id).is("end_date",null).order("student_id",{ascending:true}).range(0,999);
+    if(enrollError || !enrollments || enrollments.length>=1000)return NextResponse.json({ok:false,error:"ACTIVE_ROSTER_UNAVAILABLE",classLabel:cls.label},{status:502});
+    const roster=new Map<string,string>();
+    for(const entry of enrollments){
+      const id=String(entry.student_id||"");
+      const code=normalizeOfficialTrackCode(entry.official_track_code);
+      if(!id||(roster.has(id)&&roster.get(id)!==code))return NextResponse.json({ok:false,error:"AMBIGUOUS_ENROLLMENT",classLabel:cls.label},{status:409});
+      roster.set(id,code);
+    }
+    if(bulletin.items.length!==roster.size || bulletin.items.some(item=>!roster.has(String(item.student_id))))return NextResponse.json({ok:false,error:"ROSTER_MISMATCH",classLabel:cls.label},{status:409});
+    const students: ReportClass["students"] = [];
+    for (const item of bulletin.items) {
+      const id=String(item.student_id || "");
+      if(!id || seen.has(id)) return NextResponse.json({ok:false,error:"DUPLICATE_OR_INVALID_STUDENT",classLabel:cls.label},{status:409});
+      seen.add(id);
+      const avg = !isAdminForcedNc(item) && typeof item.general_avg === "number" && Number.isFinite(item.general_avg) && item.general_avg >= 0 && item.general_avg <= 20 ? item.general_avg : null;
+      const age=ageAtAcademicYear(getStudentBirthdate(null,item),academicYear);
+      const nationality=normalizeOfficialTrackCode(item.nationality);
+      const nationalityIvory=!nationality||["nonrenseigne","nonrenseignee","inconnue","inconnu","autre","na","nc"].includes(nationality)?null:["ci","civ","cotedivoire","ivoirien","ivoirienne","ivoire"].includes(nationality);
+      const actualTrack=roster.get(id)||"";
+      const actualPromotion=actualTrack ? officialTrackToDespsLevel(actualTrack) : "";
+      const studentPromotion=actualPromotion || (actualTrack ? "Série non reconnue ("+actualTrack+")" : promotion);
+      students.push({average:avg,gender:getStudentGender({item}),assigned:typeof item.is_affecte==="boolean" ? item.is_affecte : null,age:typeof age==="number"?age:null,nationalityIvory,repeater:typeof item.is_repeater==="boolean"?item.is_repeater:null,promotion:studentPromotion});
+    }
+    data.push({id:cls.id,label:String(cls.label||cls.code||"Classe"),promotion,cycle,templateLevel,students});
+  }
+  if (administrative) {
+    const periodText=normalizeForMatch([period.bulletinPeriod.code,period.bulletinPeriod.label,period.bulletinPeriod.short_label].filter(Boolean).join(" "));
+    const term:1|2|3|null=/(^|\s)(t1|trim1|trim\s*1|trimestre1|trimestre\s*1|1er|1ere|premier|premiere)(\s|$)/.test(periodText)?1:/(^|\s)(t2|trim2|trim\s*2|trimestre2|trimestre\s*2|2e|2eme|deuxieme)(\s|$)/.test(periodText)?2:/(^|\s)(t3|trim3|trim\s*3|trimestre3|trimestre\s*3|3e|3eme|troisieme)(\s|$)/.test(periodText)?3:null;
+    if(!term)return NextResponse.json({ok:false,error:"NOT_A_TRIMESTER"},{status:400});
+    const {data:inst,error}=await supabase.from("institutions").select("name,status,email,head_name,head_title").eq("id",institutionId).maybeSingle();
+    if(error||!inst)return NextResponse.json({ok:false,error:"INSTITUTION_UNAVAILABLE"},{status:500});
+    try {
+      const template=await fs.readFile(path.join(process.cwd(),"src","templates","desps","rapport_trimestriel.xlsx"));
+      const title=normalizeForMatch(inst.head_title);
+      const director=title.includes("directeur")&&title.includes("etude")?inst.head_name||"": "";
+      const status=normalizeForMatch(inst.status);
+      const schoolStatus=status.includes("confessionnel")?"CONFESSIONNEL":status.includes("laic")?"LAÏC":"";
+      const result=fillQuarterlyAdministrativeWorkbook(template,data,{name:inst.name||institutionName,year:academicYear,term,status:schoolStatus,director,email:inst.email||""});
+      const bytes=new ArrayBuffer(result.length);new Uint8Array(bytes).set(result);
+      return new Response(bytes,{headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Content-Disposition":'attachment; filename="rapport-trimestriel-'+term+'-'+academicYear.replace(/[^0-9-]/g,"")+'.xlsx"',"Cache-Control":"no-store"}});
+    } catch(e) {
+      const message=e instanceof Error?e.message:"";
+      if(message.startsWith("UNSUPPORTED_LEVELS:"))return NextResponse.json({ok:false,error:"UNSUPPORTED_LEVELS",message:"Le canevas transmis ne contient pas les niveaux ou séries suivants : "+message.slice("UNSUPPORTED_LEVELS:".length)},{status:422});
+      console.error("quarterly administrative template generation failed",e);
+      return NextResponse.json({ok:false,error:"ADMIN_REPORT_GENERATION_FAILED"},{status:500});
+    }
+  }
+  return NextResponse.json({ok:true,institutionName,academicYear,periodLabel:period.requestedLabel,...buildQuarterlyReport(data)},{headers:{"Cache-Control":"no-store"}});
+}
+
 export async function GET(req: NextRequest) {
   const ctx = await getAdminAndInstitution();
 
@@ -4237,6 +4332,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "MISSING_PERIOD_REF" }, { status: 400 });
   }
 
+  if (String(exportKind) === "quarterly_report") {
+    const { data: inst } = await supabase.from("institutions").select("name").eq("id", institutionId).maybeSingle();
+    return prepareQuarterlyReportJson({req,supabase,institutionId,institutionName:String(inst?.name || "Établissement"),academicYear,periodRef});
+  }
   if (!["xlsx", "csv"].includes(format)) {
     return NextResponse.json({ ok: false, error: "INVALID_FORMAT" }, { status: 400 });
   }

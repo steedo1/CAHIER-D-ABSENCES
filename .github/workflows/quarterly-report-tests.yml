@@ -1,0 +1,32 @@
+name: Quarterly report tests
+on:
+  push:
+    branches: [feat/rapport-trimestriel]
+  pull_request:
+    paths:
+      - 'src/lib/quarterly-*.ts'
+      - 'src/app/admin/rapport-trimestriel/**'
+      - 'src/app/api/admin/exports/averages/route.ts'
+      - 'src/templates/desps/rapport_trimestriel.xlsx'
+      - 'scripts/test-quarterly-*.ts'
+permissions:
+  contents: read
+jobs:
+  quarterly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Compile isolated unit tests
+        run: npx tsc --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck --outDir /tmp/quarterly-tests scripts/test-quarterly-report.ts scripts/test-quarterly-admin-workbook.ts
+      - name: Run tests
+        run: |
+          node /tmp/quarterly-tests/scripts/test-quarterly-report.js
+          node /tmp/quarterly-tests/scripts/test-quarterly-admin-workbook.js
+      - name: Check application types
+        run: npx tsc --noEmit
