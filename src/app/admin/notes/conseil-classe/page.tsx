@@ -2474,7 +2474,7 @@ function LegacyConseilClassePage() {
       <style jsx global>{`
         :root {
           --pv-ink: #132945;
-          --pv-accent: #ef8b23;
+          --pv-accent: #72c9f0;
           --pv-grid: #d4dce7;
           --pv-head: #eef3f8;
           --pv-band: #132945;
@@ -2487,8 +2487,15 @@ function LegacyConseilClassePage() {
           box-sizing: border-box; background: #fff; color: #18263a;
           font-family: Arial, Helvetica, sans-serif; font-size: 11px; line-height: 1.35;
           box-shadow: 0 8px 30px #1329451c;
-          margin: 0 auto;
+          margin: 0 auto; position: relative;
         }
+        .pv-watermark {
+          position: absolute; top: 50%; left: 50%; width: 112mm; height: 112mm;
+          transform: translate(-50%, -50%); object-fit: contain; opacity: .14;
+          z-index: 2; pointer-events: none; user-select: none;
+          -webkit-print-color-adjust: exact; print-color-adjust: exact;
+        }
+        .pv-watermark-print { display: none; }
         .pv-header { border-bottom: 1px solid var(--pv-grid); padding-bottom: 8px; }
         .pv-title {
           margin-top: 10px; padding: 8px 10px; background: var(--pv-ink);
@@ -2560,6 +2567,10 @@ function LegacyConseilClassePage() {
             display: block !important; width: auto !important; min-height: 0 !important;
             height: auto !important; padding: 0 !important; margin: 0 !important;
             box-shadow: none !important; break-after: auto; page-break-after: auto;
+          }
+          .pv-watermark { display: none !important; }
+          .pv-watermark-print {
+            display: block !important; position: fixed; top: 50%; left: 50%;
           }
           .pv-page + .pv-page { break-before: page; page-break-before: always; }
           .pv-grid-table { break-inside: auto; }
@@ -2923,7 +2934,13 @@ function LegacyConseilClassePage() {
           </div>
 
           <div className="pv-document">
+            {institution?.institution_logo_url ? (
+              <img src={institution.institution_logo_url} alt="" aria-hidden="true" className="pv-watermark pv-watermark-print" />
+            ) : null}
             <div className="pv-page">
+              {institution?.institution_logo_url ? (
+                <img src={institution.institution_logo_url} alt="" aria-hidden="true" className="pv-watermark" />
+              ) : null}
               <OfficialHeader
                 institution={institution}
                 classLabel={currentClassLabel}
@@ -3142,6 +3159,9 @@ function LegacyConseilClassePage() {
             </div>
 
             <div className="pv-page compact">
+              {institution?.institution_logo_url ? (
+                <img src={institution.institution_logo_url} alt="" aria-hidden="true" className="pv-watermark" />
+              ) : null}
               <div className="pv-title mb-3">STATISTIQUES ET ANALYSE — {currentClassLabel.toUpperCase()}</div>
               <OfficialBand>Statistiques par discipline</OfficialBand>
               <table className="pv-grid-table mt-1 pv-mini">
@@ -3196,6 +3216,9 @@ function LegacyConseilClassePage() {
             </div>
 
             <div className="pv-page pv-members-page compact">
+              {institution?.institution_logo_url ? (
+                <img src={institution.institution_logo_url} alt="" aria-hidden="true" className="pv-watermark" />
+              ) : null}
               <OfficialHeader
                 institution={institution}
                 classLabel={currentClassLabel}
@@ -3276,6 +3299,9 @@ function LegacyConseilClassePage() {
 
             {annualPeriods.length > 0 && annualRecapRows.length > 0 ? (
               <div className="pv-page">
+                {institution?.institution_logo_url ? (
+                  <img src={institution.institution_logo_url} alt="" aria-hidden="true" className="pv-watermark" />
+                ) : null}
                 <OfficialHeader
                   institution={institution}
                   classLabel={currentClassLabel}
