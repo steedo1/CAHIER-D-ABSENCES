@@ -1,0 +1,47 @@
+name: Quarterly release comparison
+on:
+  push:
+    branches: [feat/rapport-trimestriel-production]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 629c2aa7afc3d8cc63768b6d851b0b547f4f59d8
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --include=dev
+      - name: Existing report tests on current production
+        run: node --import tsx --test test/school-results-reports.test.ts
+      - name: Existing multicycle tests on current production
+        if: always()
+        run: npm run test:multicycle
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: isolated-build-anon
+      SUPABASE_SERVICE_ROLE_KEY: isolated-build-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --include=dev
+      - run: |
+          node --import tsx scripts/test-quarterly-report.ts
+          node --import tsx scripts/test-quarterly-admin-workbook.ts
+          node --import tsx scripts/test-quarterly-report-source.ts
+          npm run test:desps
+          npm run typecheck
+      - run: npm run build
