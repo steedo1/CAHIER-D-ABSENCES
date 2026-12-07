@@ -3,6 +3,7 @@
 import { resolveTeachingDocumentSignatories } from "@/lib/franco-arabic-document-signatories";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import EducationScopeFilter from "@/components/admin/EducationScopeFilter";
 import {
   classMatchesEducationScope,
@@ -103,6 +104,9 @@ type BulletinItem = {
   per_subject?: Array<{
     subject_id: string;
     avg20?: number | null;
+    coeff_bulletin?: number | null;
+    not_followed?: boolean | null;
+    is_assigned?: boolean | null;
     is_nc?: boolean | null;
   }>;
 };
@@ -186,8 +190,8 @@ const MODE_LABELS: Record<StudentPalmaresMode, string> = {
 const MODE_DESCRIPTIONS: Record<StudentPalmaresMode, string> = {
   individual: "Tous les élèves remplissant automatiquement les règles de mérite et de conduite.",
   general: "Les trois premières places de la promotion, toutes classes confondues, selon la moyenne générale du bulletin.",
-  science: "Les trois premières places scientifiques de chaque classe, validées par la conduite.",
-  literature: "Les trois premières places littéraires de chaque classe, validées par la conduite.",
+  science: "Les trois premières places scientifiques de chaque classe, selon la moyenne pondérée des matières scientifiques."
+  literature: "Les trois premières places littéraires de chaque classe, selon la moyenne pondérée des matières littéraires.",
 };
 
 function numberOrNull(value: unknown) {
@@ -310,15 +314,18 @@ function familyAverage(
   let weighted = 0;
   let totalCoeff = 0;
   let count = 0;
+  let available = 0;
 
   for (const cell of student.per_subject || []) {
     const subject = subjectMap.get(String(cell.subject_id));
     if (!subject) continue;
-    if (subject.include_in_average === false || cell.is_nc === true) continue;
+    if (subject.include_in_average === false || cell.not_followed === true || cell.is_assigned === false) continue;
     if (!subjectBelongsToFamily(subject, family, settings.students)) continue;
+    const coeff = numberOrNull(cell.coeff_bulletin ?? subject.coeff_bulletin) ?? 1;
+    if (coeff <= 0) continue;
+    available += 1;
     const average = numberOrNull(cell.avg20);
-    if (average === null) continue;
-    const coeff = Math.max(0, Number(subject.coeff_bulletin || 1)) || 1;
+    if (cell.is_nc === true || average === null || average < 0 || average > 20) continue;
     weighted += average * coeff;
     totalCoeff += coeff;
     count += 1;
@@ -327,6 +334,7 @@ function familyAverage(
   return {
     average: totalCoeff > 0 ? Math.round((weighted / totalCoeff) * 10000) / 10000 : null,
     count,
+    required: Math.max(1, Math.min(settings.students.min_family_subjects, available)),
   };
 }
 
@@ -454,7 +462,7 @@ function CertificateFrame({
             <h2 className="mt-2 font-serif text-[32px] font-black leading-tight text-slate-950">{candidate.full_name}</h2>
             <p className="mt-3 text-lg font-bold text-slate-700">Classe de {candidate.class_label}</p>
             <p className="mt-5 text-[15px] leading-relaxed text-slate-600">
-              En reconnaissance de ses résultats, de sa conduite exemplaire et de son engagement constant au cours de la période.
+              {mode === "individual" ? "En reconnaissance de ses résultats, de sa conduite exemplaire et de son engagement constant au cours de la période." : "En reconnaissance de ses résultats académiques et de son classement au cours de la période."}
             </p>
           </div>
           <div className="grid h-32 w-32 place-items-center rounded-full border-[7px] border-double border-amber-600 bg-gradient-to-br from-amber-50 to-amber-100 text-center shadow-lg">
@@ -537,26 +545,26 @@ function PodiumCard({
   const MedalIcon = position === 1 ? Crown : position === 2 ? Medal : Award;
   const label = mode === "science" ? "Moyenne scientifique" : mode === "literature" ? "Moyenne littéraire" : "Moyenne générale";
   return (
-    <div className={`podium-card ${podiumClass} relative flex min-h-[330px] flex-col items-center rounded-[28px] border bg-white px-5 pb-5 pt-7 text-center shadow-lg`}>
-      <div className="absolute -top-6 grid h-14 w-14 place-items-center rounded-full border-4 border-white bg-slate-950 text-white shadow-lg">
+    <div className={`podium-card ${podiumClass} relative flex min-h-0 flex-col items-center rounded-[20px] border bg-white px-3 pb-3 pt-4 text-center shadow-lg`}>
+      <div className="absolute -top-4 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-slate-950 text-white shadow-lg">
         <span className="text-xl font-black">{position}</span>
       </div>
-      <MedalIcon className="mt-3 h-10 w-10 text-amber-600" />
-      <div className="mt-3"><StudentPortrait candidate={candidate} size="small" /></div>
-      <h3 className="mt-4 text-lg font-black leading-tight text-slate-950">{candidate.full_name}</h3>
-      <p className="mt-2 text-xs font-black uppercase tracking-wide text-amber-800">{palmaresRankLabel(mode, candidate.honour_rank)}</p>
-      <p className="mt-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">{tierShortLabel(candidate.tier)}</p>
-      <div className="mt-4 w-full rounded-2xl bg-slate-950 px-4 py-3 text-white">
+      <MedalIcon className="mt-1 h-7 w-7 text-amber-600" />
+      <div className="mt-1"><StudentPortrait candidate={candidate} size="small" /></div>
+      <h3 className="mt-2 text-base font-black leading-tight text-slate-950">{candidate.full_name}</h3>
+      <p className="mt-1 text-[10px] font-black uppercase tracking-wide text-amber-800">{palmaresRankLabel(mode, candidate.honour_rank)}</p>
+      <p className="mt-1 text-[10px] font-bold uppercase tracking-wide text-slate-600">Classe : {candidate.class_label}</p>
+      <div className="mt-2 w-full rounded-xl bg-slate-950 px-2 py-1.5 text-white">
         <div className="text-[9px] font-black uppercase tracking-[0.16em] text-slate-300">{label}</div>
-        <div className="mt-1 text-2xl font-black">{formatAverage(candidate.ranking_avg)} / 20</div>
+        <div className="mt-0.5 text-xl font-black">{formatAverage(candidate.ranking_avg)} / 20</div>
       </div>
-      <div className="mt-3 grid w-full grid-cols-2 gap-2 text-xs">
+      <div className="mt-2 grid w-full grid-cols-2 gap-2 text-xs">
         <div className="rounded-xl bg-slate-100 px-2 py-2"><span className="block text-[9px] font-bold uppercase text-slate-500">Conduite</span><strong>{formatAverage(candidate.conduct_avg)}</strong></div>
         <div className="rounded-xl bg-slate-100 px-2 py-2"><span className="block text-[9px] font-bold uppercase text-slate-500">Rang officiel</span><strong>{candidate.official_rank || "—"}</strong></div>
       </div>
       {verificationQr ? (
-        <div className="mt-3 flex w-full items-center justify-center gap-2 border-t border-slate-200 pt-2 text-left">
-          <img src={verificationQr} alt="QR de vérification" className="h-11 w-11 rounded border border-slate-200 bg-white p-0.5" />
+        <div className="mt-2 flex w-full items-center justify-center gap-2 border-t border-slate-200 pt-1 text-left">
+          <img src={verificationQr} alt="QR de vérification" className="h-9 w-9 rounded border border-slate-200 bg-white p-0.5" />
           <div><div className="text-[8px] font-black uppercase text-slate-500">Document authentique</div><div className="max-w-[115px] truncate text-[7px] font-semibold text-slate-400">{verificationCode}</div></div>
         </div>
       ) : null}
@@ -588,22 +596,22 @@ function PodiumSheet({
     institutionHeadName: institution.institution_head_name, institutionHeadTitle: institution.institution_head_title,
   });
   return (
-    <section className="print-sheet podium-sheet relative mx-auto overflow-hidden bg-[#fffdf7] p-[12mm] text-slate-900 shadow-2xl print:shadow-none">
+    <section className="print-sheet podium-sheet relative mx-auto overflow-hidden bg-[#fffdf7] p-[10mm] text-slate-900 shadow-2xl print:shadow-none">
       <div className="absolute inset-[6mm] border-[3px] border-double border-amber-700" />
       <div className="absolute inset-[9mm] border border-amber-300" />
       <div className="absolute left-1/2 top-24 h-80 w-80 -translate-x-1/2 rounded-full bg-amber-100/50 blur-3xl" />
       <div className="relative z-10 flex h-full flex-col">
         <OfficialHeader institution={institution} />
-        <div className="mt-4 text-center">
+        <div className="podium-heading mt-2 text-center">
           <div className="inline-flex items-center gap-2 rounded-full bg-slate-950 px-4 py-2 text-[10px] font-black uppercase tracking-[0.24em] text-amber-300">
             <Trophy className="h-4 w-4" /> Palmarès d’excellence
           </div>
-          <h1 className="mt-3 font-serif text-3xl font-black uppercase tracking-[0.08em] text-slate-950">{MODE_LABELS[mode]}</h1>
+          <h1 className="mt-1 font-serif text-2xl font-black uppercase tracking-[0.08em] text-slate-950">{MODE_LABELS[mode]}</h1>
           <p className="mt-1 text-lg font-black text-amber-800">{mode === "general" ? `Niveau ${classLabel}` : `Classe de ${classLabel}`}</p>
           <p className="mt-1 text-xs font-semibold text-slate-500">{safeText(period?.label || period?.short_label, "Période")} · Année scolaire {academicYear}</p>
         </div>
 
-        <div className={`mx-auto mt-9 grid w-full max-w-5xl gap-5 ${candidates.length === 1 ? "grid-cols-1 max-w-sm" : candidates.length === 2 ? "grid-cols-2 max-w-2xl" : "grid-cols-3"}`}>
+        <div className={`podium-grid mx-auto mt-6 grid w-full max-w-5xl gap-3 ${candidates.length === 1 ? "grid-cols-1 max-w-sm" : candidates.length === 2 ? "grid-cols-2 max-w-2xl" : "grid-cols-3"}`}>
           {candidates.map((candidate) => {
             const verificationKey = studentVerificationKey(mode, candidate);
             return (
@@ -626,7 +634,7 @@ function PodiumSheet({
           </div>
         ) : null}
 
-        <div className="mt-auto grid grid-cols-2 items-end gap-20 pt-6 text-center">
+        <div className="podium-signatures mt-auto grid grid-cols-2 items-end gap-20 pt-3 text-center">
           <div>
             <div className="mx-auto h-12 w-48 border-b border-slate-500" />
             <p className="mt-2 text-[10px] font-black uppercase tracking-wide">Le professeur principal</p>
@@ -638,8 +646,8 @@ function PodiumSheet({
           </div>
         </div>
 
-        <div className="mt-5 flex items-center justify-between border-t border-amber-300 pt-3 text-[9px] font-semibold text-slate-500">
-          <span>Le mérite académique est validé avec la conduite · Les rangs ne sont pas réattribués.</span>
+        <div className="podium-footer mt-3 flex items-center justify-between border-t border-amber-300 pt-2 text-[9px] font-semibold text-slate-500">
+          <span>Classement par moyenne académique · Les ex æquo conservent leur rang.</span>
           <span>www.mon-cahier.com</span>
           <span>{new Intl.DateTimeFormat("fr-FR").format(new Date())}</span>
         </div>
@@ -780,7 +788,7 @@ export default function DistinctionsStudentsPage() {
       fetch(`/api/admin/conduite/averages?${conductParams.toString()}`, { cache: "no-store" })
         .then(readJson<ConductResponse>)
         .catch((err): ConductResponse => {
-          if (mode !== "general") throw err;
+          if (mode === "individual") throw err;
           return { items: [] };
         }),
     ]);
@@ -856,10 +864,12 @@ export default function DistinctionsStudentsPage() {
         const general = numberOrNull(student.general_avg);
         let ranking = general;
         let familyCount = 0;
+        let familyRequired = 1;
         if (mode === "science" || mode === "literature") {
           const family = familyAverage(student, loaded.subjects, mode, settings);
           ranking = family.average;
           familyCount = family.count;
+          familyRequired = family.required;
         }
 
         const eligibility = evaluateStudentEligibility(
@@ -875,17 +885,17 @@ export default function DistinctionsStudentsPage() {
         // Le podium est un classement académique, indépendant des seuils du tableau d'honneur.
         const promotionLevel = safeText(student.ranking_series || student.official_track_code || loaded.classInfo.level, loaded.classInfo.label);
         const promotionKey = [loaded.classInfo.education_type || "general_secondary", loaded.classInfo.formation_code || "", promotionLevel].join(":");
-        const hasValidAverage = general !== null && general >= 0 && general <= 20;
-        const reasons = mode === "general"
-          ? (hasValidAverage ? [] : ["Moyenne générale indisponible"])
-          : [...eligibility.reasons];
-        let status: Candidate["status"] = mode === "general"
-          ? (hasValidAverage ? "eligible" : "review")
-          : eligibility.status;
-        if ((mode === "science" || mode === "literature") && familyCount < settings.students.min_family_subjects) {
-          reasons.push(`Seulement ${familyCount} matière(s) exploitable(s) dans ce domaine`);
-          status = "review";
-        }
+        const hasValidAverage = ranking !== null && ranking >= 0 && ranking <= 20;
+        const familyMode = mode === "science" || mode === "literature";
+        const academicReasons = !hasValidAverage
+          ? [familyMode ? "Aucune moyenne disponible dans ce domaine" : "Moyenne générale indisponible"]
+          : familyMode && familyCount < familyRequired
+            ? [`${familyCount} matière(s) exploitable(s) sur ${familyRequired} requise(s)`]
+            : [];
+        const reasons = mode === "individual" ? [...eligibility.reasons] : academicReasons;
+        const status: Candidate["status"] = mode === "individual"
+          ? eligibility.status
+          : academicReasons.length === 0 ? "eligible" : "review";
 
         rows.push({
           student_id: student.student_id,
@@ -904,7 +914,7 @@ export default function DistinctionsStudentsPage() {
           family_subject_count: familyCount,
           absence_count: numberOrNull(conductDetails?.absence_count),
           tardy_count: numberOrNull(conductDetails?.tardy_count),
-          tier: mode === "general" ? null : eligibility.tier,
+          tier: mode === "individual" ? eligibility.tier : null,
           status,
           reasons,
         });
@@ -928,11 +938,7 @@ export default function DistinctionsStudentsPage() {
     for (const rows of grouped.values()) {
       const rankable = rows.filter((row) => {
         if (numberOrNull(row.ranking_avg) === null) return false;
-        if (mode === "general" && row.status !== "eligible") return false;
-        if (mode === "science" || mode === "literature") {
-          return row.family_subject_count >= settings.students.min_family_subjects;
-        }
-        return true;
+        return row.status === "eligible";
       });
       const ranks = new Map(
         competitionRanks(rankable, (row) => row.ranking_avg).map((entry) => [
@@ -948,7 +954,7 @@ export default function DistinctionsStudentsPage() {
       );
     }
     return ranked;
-  }, [candidates, mode, settings.students.min_family_subjects]);
+  }, [candidates, mode]);
 
   const winners = useMemo(() => {
     if (mode === "individual") {
@@ -1016,7 +1022,7 @@ export default function DistinctionsStudentsPage() {
 
   const summary = useMemo(
     () => ({
-      eligible: mode === "general" ? winners.length : candidates.filter((candidate) => candidate.status === "eligible").length,
+      eligible: mode !== "individual" ? winners.length : candidates.filter((candidate) => candidate.status === "eligible").length,
       review: candidates.filter((candidate) => candidate.status === "review").length,
       ineligible: candidates.filter((candidate) => candidate.status === "ineligible").length,
     }),
@@ -1090,6 +1096,9 @@ export default function DistinctionsStudentsPage() {
     if (!result) return;
     setPrintLayout(layout);
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    if (document.fonts) await document.fonts.ready;
+    const images = Array.from(document.querySelectorAll<HTMLImageElement>(".distinctions-print-zone img"));
+    await Promise.race([Promise.allSettled(images.map((img) => img.decode())), new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
     window.print();
   }
 
@@ -1108,23 +1117,39 @@ export default function DistinctionsStudentsPage() {
     <main className="min-h-screen bg-slate-50 px-4 py-6 lg:px-8">
       <style jsx global>{`
         .distinctions-print-zone { display: none; }
-        .certificate-sheet { width: 210mm; min-height: 297mm; page: certificate; }
-        .podium-sheet { width: 297mm; min-height: 210mm; page: podium; }
+        .certificate-sheet { width: 210mm; min-height: 297mm; }
+        .podium-sheet { width: 297mm; min-height: 210mm; }
+        .podium-sheet .official-header img { width: 16mm; height: 16mm; }
+        .podium-card img[alt]:not([alt="QR de vérification"]) { height: 18mm; width: 15mm; }
         .podium-first { border-color: #d7a20c; transform: translateY(-12px); }
         .podium-second { border-color: #94a3b8; }
         .podium-third { border-color: #b87333; }
-        @page certificate { size: A4 portrait; margin: 0; }
-        @page podium { size: A4 landscape; margin: 0; }
         @media print {
-          @page { margin: 0; }
-          body { background: white !important; }
-          body * { visibility: hidden !important; }
-          .distinctions-print-zone, .distinctions-print-zone * { visibility: visible !important; }
-          .distinctions-print-zone { display: block !important; position: absolute !important; inset: 0 !important; width: 100% !important; background: white !important; }
-          .print-sheet { margin: 0 !important; box-shadow: none !important; break-after: page; page-break-after: always; }
-          .certificate-sheet { width: 210mm !important; height: 297mm !important; }
-          .podium-sheet { width: 297mm !important; height: 210mm !important; }
-          .print-sheet:last-child { break-after: auto; page-break-after: auto; }
+          @page { size: A4 ${printLayout === "podium" && mode !== "individual" ? "landscape" : "portrait"}; margin: 5mm; }
+          html, body {
+            margin: 0 !important; padding: 0 !important; height: auto !important;
+            min-height: 0 !important; overflow: visible !important; background: white !important;
+            -webkit-print-color-adjust: exact; print-color-adjust: exact;
+          }
+          body:has(> .distinctions-print-zone) > :not(.distinctions-print-zone) { display: none !important; }
+          .distinctions-print-zone {
+            display: block !important; position: static !important; inset: auto !important;
+            width: 100% !important; height: auto !important; margin: 0 !important; padding: 0 !important;
+            overflow: visible !important; background: white !important;
+          }
+          .distinctions-print-zone .print-sheet {
+            box-sizing: border-box !important; width: 100% !important; height: auto !important;
+            margin: 0 auto !important; box-shadow: none !important; overflow: visible !important;
+            break-inside: avoid; page-break-inside: avoid; break-after: auto; page-break-after: auto;
+          }
+          .distinctions-print-zone .print-sheet + .print-sheet { break-before: page; page-break-before: always; }
+          .distinctions-print-zone .certificate-sheet { max-width: 198mm; min-height: 278mm; padding: 10mm; }
+          .distinctions-print-zone .podium-sheet { max-width: 285mm; min-height: 190mm; padding: 10mm; }
+          .distinctions-print-zone .podium-card { transform: none !important; box-shadow: none !important; min-width: 0; }
+          .distinctions-print-zone .podium-card h3 { overflow-wrap: anywhere; }
+          .distinctions-print-zone .podium-grid { gap: 3mm; margin-top: 6mm; }
+          .distinctions-print-zone .podium-signatures { padding-top: 4mm; }
+          .distinctions-print-zone .podium-footer { margin-top: 3mm; }
         }
       `}</style>
 
@@ -1143,7 +1168,7 @@ export default function DistinctionsStudentsPage() {
             <div className="rounded-2xl border border-white/10 bg-white/5 px-5 py-4 text-sm">
               <div className="text-xs font-black uppercase tracking-wide text-slate-400">Règles appliquées</div>
               <div className="mt-1 font-bold text-white">{settingsSourceLabel}</div>
-              <div className="mt-1 text-xs text-slate-400">{mode === "general" ? "Top 3 : moyenne générale uniquement." : "Règles de mérite et de conduite."}</div>
+              <div className="mt-1 text-xs text-slate-400">{mode === "individual" ? "Règles de mérite et de conduite." : "Classement académique selon les moyennes."}</div>
             </div>
           </div>
         </section>
@@ -1222,7 +1247,7 @@ export default function DistinctionsStudentsPage() {
             <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-slate-500">
               <span className="rounded-full bg-slate-100 px-3 py-1">Du {formatDate(selectedPeriod.start_date)}</span>
               <span className="rounded-full bg-slate-100 px-3 py-1">Au {formatDate(selectedPeriod.end_date)}</span>
-              <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800">{mode === "general" ? "Les ex æquo conservent leur rang." : "Les rangs non éligibles ne sont jamais réattribués"}</span>
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800">{mode === "individual" ? "Règles du tableau d’honneur" : "Les ex æquo conservent leur rang."}</span>
             </div>
           ) : null}
         </section>
@@ -1234,7 +1259,7 @@ export default function DistinctionsStudentsPage() {
           <>
             <section className="mt-6 grid gap-4 md:grid-cols-4">
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><Users className="h-5 w-5 text-slate-500" /><div className="mt-2 text-3xl font-black text-slate-950">{candidates.length}</div><div className="text-xs font-bold uppercase text-slate-500">Élèves analysés</div></div>
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4"><CheckCircle2 className="h-5 w-5 text-emerald-700" /><div className="mt-2 text-3xl font-black text-emerald-950">{summary.eligible}</div><div className="text-xs font-bold uppercase text-emerald-700">{mode === "general" ? "Lauréats" : "Éligibles"}</div></div>
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4"><CheckCircle2 className="h-5 w-5 text-emerald-700" /><div className="mt-2 text-3xl font-black text-emerald-950">{summary.eligible}</div><div className="text-xs font-bold uppercase text-emerald-700">{mode !== "individual" ? "Lauréats" : "Éligibles"}</div></div>
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4"><AlertTriangle className="h-5 w-5 text-amber-700" /><div className="mt-2 text-3xl font-black text-amber-950">{summary.review}</div><div className="text-xs font-bold uppercase text-amber-700">À vérifier</div></div>
               <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4"><XCircle className="h-5 w-5 text-rose-700" /><div className="mt-2 text-3xl font-black text-rose-950">{summary.ineligible}</div><div className="text-xs font-bold uppercase text-rose-700">Non éligibles</div></div>
             </section>
@@ -1266,7 +1291,7 @@ export default function DistinctionsStudentsPage() {
                     <tr><th className="px-4 py-3">Élève</th><th className="px-4 py-3">Classe</th><th className="px-4 py-3">Moyenne</th><th className="px-4 py-3">Rang du palmarès</th><th className="px-4 py-3">Conduite</th><th className="px-4 py-3">Distinction</th><th className="px-4 py-3">Statut</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {(mode === "general" ? winners : (mode === "individual" ? candidates : rankedCandidates)
+                    {(mode !== "individual" ? winners : candidates
                       .slice()
                       .sort((a, b) => a.class_label.localeCompare(b.class_label, "fr", { numeric: true }) || Number(b.ranking_avg || -1) - Number(a.ranking_avg || -1)))
                       .map((candidate) => (
@@ -1276,7 +1301,7 @@ export default function DistinctionsStudentsPage() {
                           <td className="px-4 py-3 font-black text-slate-900">{formatAverage(candidate.ranking_avg)}</td>
                           <td className="px-4 py-3 font-black text-slate-900">{mode === "individual" ? "—" : candidate.honour_rank ? `${candidate.honour_rank}${candidate.honour_rank === 1 ? "er" : "e"}` : "—"}</td>
                           <td className="px-4 py-3 font-black text-slate-900">{formatAverage(candidate.conduct_avg)}</td>
-                          <td className="px-4 py-3 text-xs font-bold text-amber-800">{mode === "general" ? palmaresRankLabel(mode, candidate.honour_rank) : candidate.tier ? DISTINCTION_TIER_LABELS[candidate.tier] : "—"}</td>
+                          <td className="px-4 py-3 text-xs font-bold text-amber-800">{mode !== "individual" ? palmaresRankLabel(mode, candidate.honour_rank) : candidate.tier ? DISTINCTION_TIER_LABELS[candidate.tier] : "—"}</td>
                           <td className="px-4 py-3"><StatusBadge status={candidate.status} /></td>
                         </tr>
                       ))}
@@ -1324,6 +1349,7 @@ export default function DistinctionsStudentsPage() {
         ) : null}
       </div>
 
+      {winners.length > 0 && typeof document !== "undefined" ? createPortal(
       <div className="distinctions-print-zone">
         {printLayout === "individual" || mode === "individual"
           ? winners.map((candidate) => {
@@ -1354,7 +1380,7 @@ export default function DistinctionsStudentsPage() {
                 verificationQrs={verificationQrs}
               />
             ))}
-      </div>
+      </div>, document.body) : null}
     </main>
   );
 }
