@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import StaffProfessionalForm from "./StaffProfessionalForm";
 
 type StaffItem = {
   id: string;
@@ -47,8 +48,9 @@ function ErrorBox({ text }: { text: string | null }) {
   ) : null;
 }
 
-export default function StaffManager() {
-  const [expanded, setExpanded] = useState(false);
+export default function StaffManager({ standalone = false }: { standalone?: boolean } = {}) {
+  const [expanded, setExpanded] = useState(standalone);
+  const [professional, setProfessional] = useState<StaffItem | null>(null);
   const [schoolCode, setSchoolCode] = useState("");
   const [institution, setInstitution] = useState<InstitutionInfo | null>(null);
   const [query, setQuery] = useState("");
@@ -85,6 +87,12 @@ export default function StaffManager() {
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    if (standalone) void listStaff("", "");
+    // Initial standalone directory load; later searches are explicit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [standalone]);
 
   async function openStaff(person: StaffItem) {
     if (!person.editable || !institution) return;
@@ -188,12 +196,12 @@ export default function StaffManager() {
         Les éducateurs peuvent aussi changer leurs classes de suivi.
       </p>
 
-      <button type="button" onClick={() => {
+      {!standalone && <button type="button" onClick={() => {
         if (!expanded) void listStaff(query, schoolCode);
         setExpanded((current) => !current);
       }} className="mt-3 rounded-lg border border-sky-600 px-4 py-2 text-sm font-semibold text-sky-700">
         {expanded ? "Masquer la gestion du personnel" : "Rechercher ou modifier un personnel"}
-      </button>
+      </button>}
       {expanded && (
       <div>
       <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={(e) => {
@@ -235,16 +243,20 @@ export default function StaffManager() {
                 {ROLE_LABELS[person.role] || person.role} — {person.phone || person.email || "Identifiant absent"}
               </p>
             </div>
+            <div className="flex flex-wrap gap-2">
+              {standalone && <button type="button" disabled={loading || !institution} onClick={() => setProfessional(person)} className="rounded-lg bg-sky-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Fiche / photo</button>}
             <button type="button" disabled={!person.editable || loading}
               title={person.editable ? "Modifier ce compte" : "Modification réservée au Super Admin"}
               className="rounded-lg border border-sky-500 px-3 py-1.5 text-sm font-medium text-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
               onClick={() => void openStaff(person)}>
-              Modifier
+              Modifier l’identité
             </button>
+            </div>
           </div>
         ))}
       </div>
 
+      {professional && institution && <StaffProfessionalForm key={institution.id + professional.id} id={professional.id} institutionId={institution.id} name={professional.display_name || "Personnel"} close={() => setProfessional(null)} />}
       {detail && institution && (
         <div role="dialog" aria-modal="true" aria-label="Modifier le personnel"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3">
