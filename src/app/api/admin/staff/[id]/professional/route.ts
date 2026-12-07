@@ -19,7 +19,7 @@ async function scope(req: NextRequest, context: Context) {
   // Card-only details do not change Auth, roles or credentials. Local administrators
   // may edit card details of local directors/finance staff, but not global/shared accounts.
   // The existing account-identity route retains its original stricter authorization.
-  const target = await getEditableStaffTarget({ ...access.scope, isSuperAdmin: true }, id);
+  const target = await getEditableStaffTarget(access.scope, id, "professional");
   if (!target.ok) return { error: target.response } as const;
   return { service: access.scope.service, institutionId: access.scope.institutionId, id,
     role: target.role, path: access.scope.institutionId + "/" + id + "/portrait.jpg" } as const;
