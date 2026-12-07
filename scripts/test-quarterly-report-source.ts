@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import {reportTerm,reportClassInfo,individualPromotion,reportGender,reportAge,officialQuarterlyAverage} from "../src/lib/quarterly-report-source";
+assert.equal(reportTerm({code:"T1"}),1);
+assert.equal(reportTerm({code:"SCHOOL_PROGRAM_SECONDARY_FRENCH_T2"}),2);
+assert.equal(reportTerm({label:"3e Trimestre"}),3);
+assert.equal(reportTerm({code:"S1"}),null);
+assert.equal(reportClassInfo({id:"x",label:"1A",level:"1A",official_track_code:"1ereA2"}).templateLevel,"1A");
+assert.equal(individualPromotion("1ereA1","1èreA2"),"1èreA1");
+assert.equal(individualPromotion("tleC","TleD"),"TleC");
+assert.equal(reportClassInfo({id:"y",label:"TD2",level:"T D",official_track_code:"tleD"}).cycle,"2nd cycle");
+assert.equal(reportClassInfo({id:"z",label:"CM2",level:"CM2"}).cycle,"Primaire");
+assert.equal(reportGender("G"),"M");assert.equal(reportGender("F"),"F");assert.equal(reportGender(null),"");
+assert.equal(reportAge("2010-12-31","2026-2027"),16);
+assert.equal(officialQuarterlyAverage({general_avg:0}),0);
+assert.equal(officialQuarterlyAverage({general_avg:null}),null);
+assert.equal(officialQuarterlyAverage({general_avg:18,admin_forced_nc:true}),null);
+console.log("quarterly source: OK");

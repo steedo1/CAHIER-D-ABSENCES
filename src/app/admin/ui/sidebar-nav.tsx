@@ -217,6 +217,7 @@ const FILE_CORRESPONDENCE_ITEMS: NavItem[] = [
     label: "Bilan trimestriel / annuel",
     Icon: FileText,
   },
+  { href: "/admin/rapport-trimestriel", label: "Rapport trimestriel", Icon: FileSpreadsheet },
   {
     href: "/admin/notes/matrices",
     label: "Matrices trimestrielles",
