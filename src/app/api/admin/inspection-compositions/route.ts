@@ -15,7 +15,7 @@ export const runtime = "nodejs";
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: {"Cache-Control":"private, no-store"} });
 const keys = ["exploitation_texte","eveil_milieu","orthographe_dictee","mathematiques"];
 type Mark = {score:number; scale:number};
-type Candidate = {id:string; name:string; matricule:string; gender:string; marks:(Mark|null)[]};
+type Candidate = {id:string; name:string; matricule:string; gender:string; marks:(Mark|null)[]; excludedByDefault:boolean};
 type Identity = {id:string; institution_id:string; full_name:string|null; first_name:string|null; last_name:string|null; matricule:string|null; gender:string|null; lifecycle_status?:string|null};
 
 export async function GET(req: NextRequest) {
@@ -32,6 +32,9 @@ export async function GET(req: NextRequest) {
     const {data:year,error:ye}=await srv.from("academic_years").select("code").eq("institution_id",instId).eq("is_current",true).order("start_date",{ascending:false}).limit(1).maybeSingle();
     if(ye||!year?.code) return reply({error:"Aucune année active."},409);
     const academicYear=String(year.code);
+    // Defaults are scoped to this institution, school year and inspection document only.
+    const rawExcluded=(settings as any)?.inspection_composition_exclusions_v1?.[academicYear];
+    const excludedIds=new Set<string>(Array.isArray(rawExcluded)?rawExcluded.filter((v:unknown):v is string=>typeof v==="string"):[]);
     const events=primaryEventsForClass(settings,academicYear,"CM2","french").sort((a,b)=>a.date.localeCompare(b.date));
     const code=req.nextUrl.searchParams.get("event")||"";
     if(!code) return reply({events,regionalDirection:inst.regional_direction||""});
@@ -64,7 +67,7 @@ export async function GET(req: NextRequest) {
         if(candidates.has(student.id)) return reply({error:"Un candidat appartient à plusieurs CM2 français. Vérifiez son affectation."},409);
         const name=[student.last_name,student.first_name].filter(Boolean).join(" ").trim()||String(student.full_name||"").trim();
         if(!name) return reply({error:"Nom d'un candidat manquant."},409);
-        const candidate={id:student.id,name,matricule:student.matricule||"",gender:student.gender||"",marks:[null,null,null,null]};
+        const candidate={id:student.id,name,matricule:student.matricule||"",gender:student.gender||"",marks:[null,null,null,null],excludedByDefault:excludedIds.has(student.id)};
         classCandidates.set(student.id,candidate); candidates.set(student.id,candidate);
       }
       if(!filled||!classCandidates.size) continue;
