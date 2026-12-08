@@ -29,3 +29,15 @@ values ('nexa-professional-cards','nexa-professional-cards',false,12582912,array
 on conflict(id) do update set public=false,file_size_limit=12582912,allowed_mime_types=array['application/pdf'];
 create policy nexa_professional_server_only on storage.objects as restrictive for all to anon,authenticated
 using(bucket_id <> 'nexa-professional-cards') with check(bucket_id <> 'nexa-professional-cards');
+
+create table public.nexa_professional_downloads (
+ id bigint generated always as identity primary key,
+ archive_id uuid not null references public.nexa_professional_archives(id),
+ institution_id uuid not null references public.institutions(id),
+ actor_id uuid not null,
+ created_at timestamptz not null default now()
+);
+alter table public.nexa_professional_downloads enable row level security;
+revoke all on public.nexa_professional_downloads from public,anon,authenticated;
+grant select,insert on public.nexa_professional_downloads to service_role;
+grant usage,select on sequence public.nexa_professional_downloads_id_seq to service_role;
