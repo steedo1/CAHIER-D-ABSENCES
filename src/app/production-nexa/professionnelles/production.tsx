@@ -1,7 +1,7 @@
 "use client";
 import { useEffect,useRef,useState } from "react";
 import { field,primary,surface,productionRequest,productionDate } from "@/components/production-nexa/shared";
-type Archive={id:string;academic_year:string;format:"pvc"|"a4";created_at:string;revoked_at:string|null;cards:{id:string;name:string;functionLabel:string;matricule:string}[]};
+type Archive={id:string;academic_year:string;format:"pvc"|"a4";version:number;created_at:string;revoked_at:string|null;cards:{id:string;name:string;functionLabel:string;matricule:string}[]};
 type Archives={archives:Archive[];nextOffset:number|null;canDownload:boolean};
 const api="/api/production-nexa/professional/archive";
 export default function ProfessionalProduction({school,year,selected,canGenerate,disabled}:{school:string;year:string;selected:string[];canGenerate:boolean;disabled:boolean}){
@@ -21,14 +21,15 @@ export default function ProfessionalProduction({school,year,selected,canGenerate
   }catch(e){if(!c.signal.aborted)setError(e instanceof Error?e.message:"Archives indisponibles.");}
   finally{if(!c.signal.aborted)setBusy(false);}
  }
- async function generate(){
+ async function generate(regenerate=false){
   if(disabled||busy||!canGenerate||!year||!selected.length||selected.length>10)return;
-  const ids=[...selected].sort(),key=JSON.stringify([school,year,format,ids]),activeScope=scope.current;
+  if(regenerate&&!window.confirm("Créer une nouvelle version sans effacer l’ancienne ?"))return;
+  const ids=[...selected].sort(),key=JSON.stringify([school,year,format,ids,regenerate]),activeScope=scope.current;
   if(!pending.current||pending.current.key!==key)pending.current={key,id:crypto.randomUUID()};
   const requestId=pending.current.id,c=new AbortController();controller.current=c;setBusy(true);setError("");setStatus("");
-  try{const data=await productionRequest<{archive:Archive}>(api,{school,year,format,ids,requestId},c.signal);
+  try{const data=await productionRequest<{archive:Archive}>(api,{school,year,format,ids,requestId,regenerate},c.signal);
    if(c.signal.aborted||scope.current!==activeScope)return;
-   setArchives(old=>[data.archive,...old.filter(a=>a.id!==data.archive.id)]);setOpen(true);setStatus("PDF produit et archivé. Ouvrir les archives pour télécharger.");
+   setArchives(old=>[data.archive,...old.filter(a=>a.id!==data.archive.id)]);setOpen(true);setStatus("PDF disponible dans les archives.");pending.current=null;
    const list=await productionRequest<Archives>(api+"?"+params,undefined,c.signal);
    if(!c.signal.aborted){setArchives(list.archives);setNext(list.nextOffset);setCanDownload(list.canDownload);}
   }catch(e){if(!c.signal.aborted)setError(e instanceof Error?e.message:"Production indisponible.");}
@@ -50,6 +51,7 @@ export default function ProfessionalProduction({school,year,selected,canGenerate
   <div className="flex flex-wrap items-end gap-3">
    <label className="grid gap-1 text-sm font-semibold">Format<select className={field} value={format} onChange={e=>setFormat(e.target.value as "pvc"|"a4")} disabled={busy}><option value="pvc">PVC — carte individuelle</option><option value="a4">A4 — planche de cartes</option></select></label>
    {canGenerate&&<button className={primary} onClick={()=>void generate()} disabled={disabled||busy||!!downloadId||!selected.length||selected.length>10||!year}>Générer et archiver ({selected.length})</button>}
+   {canGenerate&&<button className={field} disabled={disabled||busy||!!downloadId||!selected.length||selected.length>10||!year} onClick={()=>void generate(true)}>Régénérer</button>}
    <button className={field} disabled={!year||busy||!!downloadId} onClick={()=>void load()}>Archives professionnelles</button>
   </div>
   {selected.length>10&&<p className="text-sm text-amber-800">Sélectionnez au maximum 10 personnes par lot.</p>}
@@ -59,7 +61,7 @@ export default function ProfessionalProduction({school,year,selected,canGenerate
   {open&&<div className="divide-y border-t">
    {!archives.length&&<p className="py-3 text-sm text-slate-500">Aucune archive.</p>}
    {archives.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-    <div className="min-w-0"><p className="font-semibold">{a.cards.length} carte(s) · {a.format.toUpperCase()}</p><p className="text-xs text-slate-600">{productionDate(a.created_at)}</p><p className="text-sm break-words">{a.cards.map(c=>c.name).join(", ")}</p></div>
+    <div className="min-w-0"><p className="font-semibold">{a.cards.length} carte(s) · {a.format.toUpperCase()} · v{a.version}</p><p className="text-xs text-slate-600">{productionDate(a.created_at)}</p><p className="text-sm break-words">{a.cards.map(c=>c.name).join(", ")}</p></div>
     {a.revoked_at?<span className="text-sm text-rose-700">Retirée</span>:canDownload&&<button className={primary} disabled={busy||!!downloadId} onClick={()=>void download(a.id)}>{downloadId===a.id?"Téléchargement…":"Télécharger PDF"}</button>}
    </div>)}
    {next!==null&&<button className={field} disabled={busy||!!downloadId} onClick={()=>void load(next)}>Charger la suite</button>}
