@@ -37,7 +37,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: node --import tsx --test test/professional-card-pdf.test.ts test/professional-card-roster.test.ts
+      - run: node --import tsx --test test/professional-card-pdf.test.ts test/professional-card-roster.test.ts test/professional-card-orders.test.ts
       - run: npm run typecheck
       - run: npm run build
   database:
