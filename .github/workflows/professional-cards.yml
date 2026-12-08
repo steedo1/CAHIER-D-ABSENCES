@@ -40,3 +40,28 @@ jobs:
       - run: node --import tsx --test test/professional-card-pdf.test.ts test/professional-card-roster.test.ts
       - run: npm run typecheck
       - run: npm run build
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start isolated Supabase
+        run: |
+          mkdir -p /tmp/professional-supabase
+          npx --yes supabase@2.122.0 --workdir /tmp/professional-supabase init
+          npx --yes supabase@2.122.0 --workdir /tmp/professional-supabase start --exclude realtime,studio,postgres-meta,edge-runtime,logflare,vector,supavisor
+          npx --yes supabase@2.122.0 --workdir /tmp/professional-supabase status -o json > /tmp/professional-supabase-status.json
+      - name: Validate pending SQL and private storage policies
+        run: |
+          DB_URL="$(node -p 'JSON.parse(require("fs").readFileSync("/tmp/professional-supabase-status.json")).DB_URL')"
+          node -e 'const u=new URL(process.argv[1]); if (!["127.0.0.1","localhost"].includes(u.hostname)) process.exit(1)' "$DB_URL"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f test/fixtures/school-cards-native-base.sql
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f docs/staff-professional-profiles.pending.sql
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f docs/professional-card-issuance.pending.sql
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f test/fixtures/professional-card-security.sql
+      - name: Stop isolated Supabase
+        if: always()
+        run: npx --yes supabase@2.122.0 --workdir /tmp/professional-supabase stop --no-backup
