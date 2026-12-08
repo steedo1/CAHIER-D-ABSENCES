@@ -19,7 +19,7 @@ export async function professionalVisuals(ctx:CardScope){
  const {data,error}=await ctx.service.from("professional_card_settings").select("signature_slot,visual_revision").eq("institution_id",ctx.instId).maybeSingle();
  if(error)throw Error("configuration_professionnelle_indisponible");
  const slot=data?.signature_slot as CardSlot|undefined;
- if(!slot||!["general","french","arabic"].includes(slot)||data.visual_revision!==ctx.revision||!ctx.configuration.automaticSignature)
+ if(!slot||!["general","french","arabic"].includes(slot)||data?.visual_revision!==ctx.revision||!ctx.configuration.automaticSignature)
    throw new ProductionError("Faire valider les visuels professionnels par la direction.",409);
  const signatory=slot==="general"?ctx.school.head_name:readSchoolTeachingSignatories(ctx.school.settings_json)[slot]?.name;
  if(!signatory)throw new ProductionError("Responsable signataire non configuré.",409);
