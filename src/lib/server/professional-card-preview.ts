@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { renderProfessionalCardPages, professionalCardWarnings, type ProfessionalCard, type ProfessionalCardAssets } from "@/lib/professional-card-pdf";
 import type { CardScope } from "./school-cards";
 import { previewSource, lowResImage } from "./school-card-preview";
+import { professionalVisuals } from "./professional-card-issuance";
 
 let running=0;
 export async function protectedProfessionalPreview(ctx:CardScope,card:ProfessionalCard){
@@ -13,13 +14,14 @@ export async function protectedProfessionalPreview(ctx:CardScope,card:Profession
     const portrait=await ctx.service.storage.from("staff-photos").download(ctx.instId+"/"+card.id+"/portrait.jpg");
     const bytes=portrait.data && portrait.data.size<=5*1024*1024 ? Buffer.from(await portrait.data.arrayBuffer()) : undefined;
     const trusted=[process.env.SUPABASE_URL,process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.SCHOOL_CARD_PUBLIC_ORIGIN];
-    const [photo,logo]=await Promise.all([
+    const [photo,logo,visuals]=await Promise.all([
       lowResImage(Promise.resolve(bytes),120,160),
-      lowResImage(previewSource(ctx.school.logo_url,trusted),150,150).catch(()=>undefined)
+      lowResImage(previewSource(ctx.school.logo_url,trusted),150,150).catch(()=>undefined),
+      professionalVisuals(ctx).catch(()=>({}))
     ]);
-    // No official signatures or stamps until professional issuance is configured. No QR code.
+    // Only explicitly approved official visuals; always watermarked and rasterized. No QR code.
     // Preview is always rasterized and watermarked; no raw assets or vector PDF leave the server.
-    const assets:ProfessionalCardAssets={portrait:photo,logo};
+    const assets:ProfessionalCardAssets={portrait:photo,logo,...visuals};
     const doc=new PDFDocument({autoFirstPage:false,margin:0});
     const chunks:Buffer[]=[];
     const pdf=new Promise<Buffer>((resolve,reject)=>{
