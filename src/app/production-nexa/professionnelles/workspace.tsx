@@ -67,7 +67,7 @@ export default function ProfessionalWorkspace(){
    <img src={preview.front} alt="Aperçu filigrané de la carte professionnelle" className="w-full max-w-[480px] rounded-lg border"/>
    <div className="flex flex-wrap gap-2">{[...selected].filter(id=>id!==previewId).length>0&&<button className={field} onClick={()=>{const ids=[...selected];void show(ids[(ids.indexOf(previewId)+1)%ids.length]);}}>Carte suivante</button>}</div>
    {preview.warnings.length>0&&<p className="text-sm text-amber-800">{preview.warnings.join(" · ")}</p>}
-   <p className="text-sm text-slate-600">Aperçu uniquement. La production définitive et l’archivage nécessitent la configuration des visuels officiels et de la vérification.</p>
+   <p className="text-sm text-slate-600">Aperçu uniquement. La production définitive et l’archivage nécessitent la configuration des visuels officiels.</p>
   </section>}
  </div>;
 }
