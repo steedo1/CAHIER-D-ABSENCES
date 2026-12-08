@@ -20,7 +20,7 @@ export async function GET(){
   const current=await ctx.service.from("professional_card_settings").select("signature_slot,visual_revision").eq("institution_id",ctx.instId).maybeSingle();
   if(current.error)throw Error("configuration_professionnelle_indisponible");
   const slots=options(ctx);
-  return cardJson({slots,revision:ctx.revision,approvedSlot:current.data?.visual_revision===ctx.revision&&slots.some(s=>s.slot===current.data?.signature_slot&&s.eligible)?current.data.signature_slot:null});
+  return cardJson({slots,revision:ctx.revision,approvedSlot:current.data?.visual_revision===ctx.revision&&slots.some(s=>s.slot===current.data?.signature_slot&&s.eligible)?current.data?.signature_slot??null:null});
  }catch(e){return productionFailure(e);}
 }
 export async function POST(req:NextRequest){
