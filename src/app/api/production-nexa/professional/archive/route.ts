@@ -11,7 +11,7 @@ export async function GET(req:NextRequest){
   const ctx=await productionSchool(access,params.get("school"),"cards.read");if("error" in ctx)return ctx.error;
   const year=params.get("year"),offset=Number(params.get("offset")||0);
   if(!isYear(year)||!Number.isInteger(offset)||offset<0||offset>50000)return cardJson({error:"demande_invalide"},400);
-  const rows=await ctx.service.from("nexa_professional_archives").select("id,academic_year,format,created_at,revoked_at,cards")
+  const rows=await ctx.service.from("nexa_professional_archives").select("id,academic_year,format,version,created_at,revoked_at,cards")
     .eq("institution_id",ctx.instId).eq("academic_year",year).order("created_at",{ascending:false}).order("id").range(offset,offset+49);
   if(rows.error)throw Error("archives_professionnelles_indisponibles");
   return cardJson({archives:rows.data.map(publicArchive),nextOffset:rows.data.length===50?offset+50:null,canDownload:canProduce(access,"cards.download",ctx.instId)});
@@ -29,7 +29,7 @@ export async function POST(req:NextRequest){
   const years=await readCardYears(ctx.service,ctx.instId);
   const year=years.find(row=>row.code===body.year);
   if(!year||!isCardYearValid(year))return cardJson({error:"annee_non_active_ou_expiree"},409);
-  const archive=await issueProfessionalBatch(ctx,year,ids,body.format,body.requestId);
+  const archive=await issueProfessionalBatch(ctx,year,ids,body.format,body.requestId,body.regenerate===true);
   return cardJson({archive},201);
  }catch(e){return productionFailure(e);}
 }
