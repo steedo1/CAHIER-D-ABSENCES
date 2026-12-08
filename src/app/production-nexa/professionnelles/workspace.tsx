@@ -3,6 +3,7 @@ import {useEffect,useMemo,useState,useRef} from "react";
 import {field,primary,surface,productionRequest} from "@/components/production-nexa/shared";
 import type {ProfessionalRosterItem} from "@/lib/server/professional-card-roster";
 import type {CardYear} from "@/lib/school-cards";
+import ProfessionalProduction from "./production";
 type School={id:string;name:string;code:string|null};
 type Roster={items:ProfessionalRosterItem[];years:CardYear[];canGenerate:boolean};
 type Preview={front:string;warnings:string[]};
@@ -61,13 +62,14 @@ export default function ProfessionalWorkspace(){
     <button disabled={!year||busy} className={field} onClick={()=>void show(p.id)}>Aperçu</button>
    </div>)}</div>
   </section>}
+  {roster&&year&&<ProfessionalProduction key={school+"|"+year} school={school} year={year} selected={[...selected]} canGenerate={roster.canGenerate} disabled={busy}/>}
   {busy&&<p role="status">Préparation de l’aperçu…</p>}
   {preview&&<section className={surface}>
    <h2 className="font-bold">Aperçu — {roster?.items.find(p=>p.id===previewId)?.name}</h2>
    <img src={preview.front} alt="Aperçu filigrané de la carte professionnelle" className="w-full max-w-[480px] rounded-lg border"/>
    <div className="flex flex-wrap gap-2">{[...selected].filter(id=>id!==previewId).length>0&&<button className={field} onClick={()=>{const ids=[...selected];void show(ids[(ids.indexOf(previewId)+1)%ids.length]);}}>Carte suivante</button>}</div>
    {preview.warnings.length>0&&<p className="text-sm text-amber-800">{preview.warnings.join(" · ")}</p>}
-   <p className="text-sm text-slate-600">Aperçu uniquement. La production définitive et l’archivage nécessitent la configuration des visuels officiels.</p>
+   <p className="text-sm text-slate-600">Aperçu non valable pour impression. Utilisez la production définitive.</p>
   </section>}
  </div>;
 }
