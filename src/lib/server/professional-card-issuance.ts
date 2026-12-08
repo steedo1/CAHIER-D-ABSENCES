@@ -1,6 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import PDFDocument from "pdfkit";
-import QRCode from "qrcode";
 import { renderProfessionalCardPages, professionalCardWarnings, type ProfessionalCard, type ProfessionalCardAssets } from "@/lib/professional-card-pdf";
 import { cardSignatureImages, cardStampImages, type CardScope } from "./school-cards";
 import { lowResImage, previewSource } from "./school-card-preview";
@@ -11,8 +10,7 @@ import type { CardSlot } from "@/lib/school-cards";
 
 export const PROFESSIONAL_BUCKET="nexa-professional-cards";
 export const MAX_PROFESSIONAL_BATCH=10;
-export const professionalTokenHash=(token:string)=>createHash("sha256").update(token).digest("hex");
-export const professionalRequestDigest=(year:string,format:string,ids:string[])=>professionalTokenHash(JSON.stringify([year,format,[...ids].sort()]));
+export const professionalRequestDigest=(year:string,format:string,ids:string[])=>createHash("sha256").update(JSON.stringify([year,format,[...ids].sort()])).digest("hex");
 export function publicArchive(row:any){
  return {id:row.id,academic_year:row.academic_year,format:row.format,created_at:row.created_at,revoked_at:row.revoked_at,
    cards:(row.cards||[]).map(({id,name,functionLabel,matricule,issuedOn,expiresOn}:ProfessionalCard)=>({id,name,functionLabel,matricule,issuedOn,expiresOn}))};
@@ -28,12 +26,6 @@ export async function professionalVisuals(ctx:CardScope){
  const [signatures,stamps]=await Promise.all([cardSignatureImages(ctx,new Set([slot])),cardStampImages(ctx,new Set([slot]))]);
  if(!signatures[slot]||!stamps[slot])throw new ProductionError("Signature et cachet officiels requis.",409);
  return {signature:signatures[slot],stamp:stamps[slot]};
-}
-function verificationOrigin(){
- const url=new URL(process.env.SCHOOL_CARD_PUBLIC_ORIGIN||process.env.NEXT_PUBLIC_APP_URL||"");
- if(url.protocol!=="https:"||url.username||url.password||url.pathname!=="/"||url.search||url.hash)
-   throw Error("origine_verification_professionnelle_invalide");
- return url.origin;
 }
 let generating=false;
 export async function issueProfessionalBatch(ctx:CardScope,year:{code:string;end_date:string},ids:string[],format:"pvc"|"a4",requestId:string){
@@ -51,17 +43,15 @@ export async function issueProfessionalBatch(ctx:CardScope,year:{code:string;end
   if(roster.length!==ids.length)throw new ProductionError("Personnel hors périmètre.",403);
   const trusted=[process.env.SUPABASE_URL,process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.SCHOOL_CARD_PUBLIC_ORIGIN];
   const logo=await lowResImage(previewSource(ctx.school.logo_url,trusted),400,400);
-  const origin=verificationOrigin(), today=new Date().toISOString().slice(0,10);
+  const today=new Date().toISOString().slice(0,10);
   const assets=new Map<string,ProfessionalCardAssets>();
-  const cards:Array<ProfessionalCard & {token_hash:string}>=[];
+  const cards:ProfessionalCard[]=[];
   for(const row of roster){
-   const token=randomBytes(24).toString("base64url");
-   const card={id:row.id,name:row.name,functionLabel:row.functionLabel,matricule:row.matricule,year:year.code,issuedOn:today,expiresOn:year.end_date,token_hash:professionalTokenHash(token)};
+   const card={id:row.id,name:row.name,functionLabel:row.functionLabel,matricule:row.matricule,year:year.code,issuedOn:today,expiresOn:year.end_date};
    const result=await ctx.service.storage.from("staff-photos").download(ctx.instId+"/"+row.id+"/portrait.jpg");
    const bytes=result.data&&result.data.size<=5*1024*1024?Buffer.from(await result.data.arrayBuffer()):undefined;
    const portrait=await lowResImage(Promise.resolve(bytes),350,445);
-   const qr=await QRCode.toDataURL(origin+"/verifier-carte-professionnelle#"+token,{errorCorrectionLevel:"M",width:300,margin:4});
-   const a={...visuals,logo,portrait,qr};
+   const a={...visuals,logo,portrait};
    const warnings=professionalCardWarnings(card,a);
    if(warnings.length)throw new ProductionError((row.name||"Personnel")+": "+warnings.join(" ; "),409);
    assets.set(row.id,a);cards.push(card);
