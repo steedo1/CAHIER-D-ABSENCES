@@ -6,7 +6,8 @@ import { professionalCardWarnings, renderProfessionalCardPages, type Professiona
 const card: ProfessionalCard = { id: "example", name: "PERSONNE FICTIVE", functionLabel: "Directeur des études", matricule: "DBK-0257", issuedOn: "2026-12-07", expiresOn: "2027-12-07", year: "2026-2027" };
 const school: ProfessionalSchool = { id: "example-school", name: "EPC Dimbokro — exemple", phone: null, logo_url: null, country_name: "Côte d’Ivoire", country_motto: null, ministry_name: null, head_name: null, head_title: null };
 test("missing assets cannot create an unwatermarked professional card", () => {
-  assert.ok(professionalCardWarnings(card, {}).includes("QR de vérification absent"));
+  assert.ok(professionalCardWarnings(card, {}).includes("Photo absente"));
+  assert.deepEqual(professionalCardWarnings(card, { portrait:"image", logo:"image", signature:"image", stamp:"image" }), []);
   const doc = new PDFDocument({ autoFirstPage: false });
   doc.resume();
   assert.throws(() => renderProfessionalCardPages(doc, [card], school, new Map(), { preview: false }), /Photo absente/);
