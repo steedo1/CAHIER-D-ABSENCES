@@ -17,7 +17,7 @@ export async function protectedProfessionalPreview(ctx:CardScope,card:Profession
       lowResImage(Promise.resolve(bytes),120,160),
       lowResImage(previewSource(ctx.school.logo_url,trusted),150,150).catch(()=>undefined)
     ]);
-    // No official signatures, stamps or QR until professional issuance is configured.
+    // No official signatures or stamps until professional issuance is configured. No QR code.
     // Preview is always rasterized and watermarked; no raw assets or vector PDF leave the server.
     const assets:ProfessionalCardAssets={portrait:photo,logo};
     const doc=new PDFDocument({autoFirstPage:false,margin:0});
