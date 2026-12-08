@@ -11,13 +11,16 @@ create table public.nexa_professional_archives (
  institution_id uuid not null references public.institutions(id),
  academic_year text not null check(academic_year ~ '^[0-9]{4}-[0-9]{4}$'),
  actor_id uuid not null,
+ previous_id uuid references public.nexa_professional_archives(id),
+ version integer not null default 1 check(version>0),
  request_digest text not null check(length(request_digest)=64),
  format text not null check(format in ('pvc','a4')),
  object_path text not null unique,
  size_bytes integer not null check(size_bytes between 1 and 12582912),
  cards jsonb not null check(jsonb_typeof(cards)='array' and jsonb_array_length(cards) between 1 and 10),
  created_at timestamptz not null default now(),
- revoked_at timestamptz
+ revoked_at timestamptz,
+ unique(institution_id,academic_year,request_digest,version)
 );
 create index nexa_professional_archive_school on public.nexa_professional_archives(institution_id,academic_year,created_at desc);
 alter table public.professional_card_settings enable row level security;
