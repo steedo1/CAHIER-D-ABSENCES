@@ -2,7 +2,7 @@
 do $$
 declare t text; r text; b text;
 begin
- foreach t in array array['staff_professional_profiles','professional_card_settings','nexa_professional_archives','nexa_professional_downloads'] loop
+ foreach t in array array['staff_professional_profiles','professional_card_settings','nexa_professional_archives','nexa_professional_downloads','nexa_professional_orders'] loop
   if not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname=t and c.relrowsecurity) then raise exception 'RLS missing: %',t; end if;
   foreach r in array array['anon','authenticated'] loop
    if has_table_privilege(r,'public.'||t,'SELECT') or has_table_privilege(r,'public.'||t,'INSERT') or has_table_privilege(r,'public.'||t,'UPDATE') or has_table_privilege(r,'public.'||t,'DELETE') then raise exception 'Browser role access: % %',r,t; end if;
