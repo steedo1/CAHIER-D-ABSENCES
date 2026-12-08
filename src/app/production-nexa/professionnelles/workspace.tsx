@@ -62,7 +62,7 @@ export default function ProfessionalWorkspace(){
     <button disabled={!year||busy} className={field} onClick={()=>void show(p.id)}>Aperçu</button>
    </div>)}</div>
   </section>}
-  {roster&&year&&<ProfessionalProduction key={school+"|"+year} school={school} year={year} selected={[...selected]} canGenerate={roster.canGenerate} disabled={busy}/>}
+  {roster&&year&&<ProfessionalProduction key={school+"|"+year} school={school} year={year} selected={[...selected]} canGenerate={roster.canGenerate} disabled={busy} onSelect={ids=>setSelected(new Set(ids))}/>}
   {busy&&<p role="status">Préparation de l’aperçu…</p>}
   {preview&&<section className={surface}>
    <h2 className="font-bold">Aperçu — {roster?.items.find(p=>p.id===previewId)?.name}</h2>
