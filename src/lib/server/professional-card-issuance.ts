@@ -12,7 +12,7 @@ export const PROFESSIONAL_BUCKET="nexa-professional-cards";
 export const MAX_PROFESSIONAL_BATCH=10;
 export const professionalRequestDigest=(year:string,format:string,ids:string[])=>createHash("sha256").update(JSON.stringify([year,format,[...ids].sort()])).digest("hex");
 export function publicArchive(row:any){
- return {id:row.id,academic_year:row.academic_year,format:row.format,created_at:row.created_at,revoked_at:row.revoked_at,
+ return {id:row.id,academic_year:row.academic_year,format:row.format,version:row.version,created_at:row.created_at,revoked_at:row.revoked_at,
    cards:(row.cards||[]).map(({id,name,functionLabel,matricule,issuedOn,expiresOn}:ProfessionalCard)=>({id,name,functionLabel,matricule,issuedOn,expiresOn}))};
 }
 export async function professionalVisuals(ctx:CardScope){
@@ -28,7 +28,7 @@ export async function professionalVisuals(ctx:CardScope){
  return {signature:signatures[slot],stamp:stamps[slot]};
 }
 let generating=false;
-export async function issueProfessionalBatch(ctx:CardScope,year:{code:string;end_date:string},ids:string[],format:"pvc"|"a4",requestId:string){
+export async function issueProfessionalBatch(ctx:CardScope,year:{code:string;end_date:string},ids:string[],format:"pvc"|"a4",requestId:string,regenerate=false){
  const digest=professionalRequestDigest(year.code,format,ids);
  const prior=await ctx.service.from("nexa_professional_archives").select("*").eq("institution_id",ctx.instId).eq("id",requestId).maybeSingle();
  if(prior.error)throw Error("archive_professionnelle_indisponible");
@@ -36,6 +36,11 @@ export async function issueProfessionalBatch(ctx:CardScope,year:{code:string;end
    if(prior.data.actor_id!==ctx.user.id||prior.data.request_digest!==digest)throw new ProductionError("Demande déjà utilisée.",409);
    return publicArchive(prior.data);
  }
+ const latest=await ctx.service.from("nexa_professional_archives").select("*").eq("institution_id",ctx.instId).eq("academic_year",year.code).eq("request_digest",digest).order("version",{ascending:false}).limit(1).maybeSingle();
+ if(latest.error)throw Error("archive_professionnelle_indisponible");
+ if(latest.data&&!regenerate&&!latest.data.revoked_at)return publicArchive(latest.data);
+ if(latest.data?.revoked_at&&!regenerate)throw new ProductionError("Archive retirée : utiliser la régénération explicite.",409);
+ const version=(latest.data?.version||0)+1,previous_id=latest.data?.id||null;
  if(generating)throw new ProductionError("Une production est en cours. Réessayez.",503);
  generating=true;
  try{
@@ -72,7 +77,7 @@ export async function issueProfessionalBatch(ctx:CardScope,year:{code:string;end
     if(retry.data&&retry.data.actor_id===ctx.user.id&&retry.data.request_digest===digest)return publicArchive(retry.data);
     throw new ProductionError("Archivage interrompu ou demande déjà en cours. Vérifier les archives avant de réessayer.",409);
   }
-  const saved=await ctx.service.from("nexa_professional_archives").insert({id:requestId,institution_id:ctx.instId,academic_year:year.code,actor_id:ctx.user.id,request_digest:digest,format,object_path:path,size_bytes:bytes.length,cards}).select("*").single();
+  const saved=await ctx.service.from("nexa_professional_archives").insert({id:requestId,institution_id:ctx.instId,academic_year:year.code,actor_id:ctx.user.id,request_digest:digest,version,previous_id,format,object_path:path,size_bytes:bytes.length,cards}).select("*").single();
   if(saved.error){
     // Never delete on ambiguous commit; reconcile private orphan objects during maintenance.
     const retry=await ctx.service.from("nexa_professional_archives").select("*").eq("institution_id",ctx.instId).eq("id",requestId).maybeSingle();
