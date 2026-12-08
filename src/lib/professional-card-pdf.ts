@@ -2,14 +2,14 @@ import type PDFKit from "pdfkit";
 import { CARD_WIDTH_MM, CARD_HEIGHT_MM, cardSheetPosition, schoolCardMinistry, type CardSchool } from "./school-cards";
 import { documentNationalEmblem } from "./document-national-emblem";
 
-/** Independent professional-card renderer: never reuses a pupil identity or a pupil verification token.
- * Assets must be validated by the institution; no fictitious logo, QR, stamp or signature is generated. */
+/** Independent professional-card renderer: never reuses a pupil identity.
+ * Assets must be validated by the institution; no fictitious logo, stamp or signature is generated. No QR code is used. */
 export type ProfessionalCard = {
   id: string; name: string; functionLabel: string; matricule: string;
   issuedOn: string; expiresOn: string; year: string;
 };
 export type ProfessionalCardAssets = {
-  logo?: string; schoolPhoto?: string; portrait?: string; stamp?: string; signature?: string; qr?: string;
+  logo?: string; schoolPhoto?: string; portrait?: string; stamp?: string; signature?: string;
 };
 export type ProfessionalSchool = CardSchool & { location?: string; address?: string; email?: string; website?: string };
 const navy = "#10346A", gold = "#D6AA3A", ink = "#10233E", pale = "#E9EFF8";
@@ -40,7 +40,6 @@ export function professionalCardWarnings(card: ProfessionalCard, assets: Profess
     card.expiresOn < card.issuedOn && "Dates incohérentes",
     !assets.portrait && "Photo absente", !assets.logo && "Logo absent",
     !assets.signature && "Signature autorisée absente", !assets.stamp && "Cachet autorisé absent",
-    !assets.qr && "QR de vérification absent",
   ].filter((v): v is string => Boolean(v));
 }
 export function renderProfessionalCard(d: PDFKit.PDFDocument, card: ProfessionalCard, school: ProfessionalSchool,
@@ -68,15 +67,14 @@ export function renderProfessionalCard(d: PDFKit.PDFDocument, card: Professional
   const rows: [string, string][] = [["Nom et Prénoms", card.name], ["Fonction", card.functionLabel], ["Matricule", card.matricule]];
   rows.forEach(([title, value], i) => {
     const top = 25 + 3.7 * i;
-    d.roundedRect(mm(23), mm(top), mm(45), mm(3.2), mm(.65)).fill(pale);
+    d.roundedRect(mm(23), mm(top), mm(60), mm(3.2), mm(.65)).fill(pale);
     label(d, title, 24, top + .5, 16.5, 5.8, navy, true);
-    label(d, value, 41, top + .5, 26, 6.8, ink, true);
+    label(d, value, 41, top + .5, 41, 6.8, ink, true);
   });
   label(d, "Date de délivrance", 23, 36.7, 20, 5.1, navy);
   label(d, formatDate(card.issuedOn), 23, 39, 20, 5.8, ink, true);
   label(d, "Date d’expiration", 44, 36.7, 19, 5.1, navy);
   label(d, formatDate(card.expiresOn), 44, 39, 19, 5.8, ink, true);
-  image(d, assets.qr, 72.3, 25, 8.5, 8.5);
   image(d, assets.stamp, 64, 35.5, 8, 8.5);
   label(d, "Le Directeur des études", 72, 35.5, 12.5, 4.9, navy, true, "center");
   image(d, assets.signature, 72.5, 38.5, 11, 5.2);
