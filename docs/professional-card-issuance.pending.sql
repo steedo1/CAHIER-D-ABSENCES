@@ -20,7 +20,6 @@ create table public.nexa_professional_archives (
  revoked_at timestamptz
 );
 create index nexa_professional_archive_school on public.nexa_professional_archives(institution_id,academic_year,created_at desc);
-create index nexa_professional_archive_tokens on public.nexa_professional_archives using gin(cards jsonb_path_ops);
 alter table public.professional_card_settings enable row level security;
 alter table public.nexa_professional_archives enable row level security;
 revoke all on public.professional_card_settings,public.nexa_professional_archives from public,anon,authenticated;
