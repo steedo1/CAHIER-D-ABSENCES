@@ -4,8 +4,17 @@ import { arabicClassListLevel, arabicClassListSubject, compareArabicClassListStu
   from "../src/lib/class-list-arabic";
 
 test("Arabic list labels preserve the actual French grade", () => {
-  assert.match(arabicClassListLevel("CP1", "CP1 — Arabe"), /السنة الأولى الابتدائية \(CP1\)/);
-  assert.match(arabicClassListLevel("6ème", "6ème — Arabe"), /الصف السادس \(6ème\)/);
+  const expected = {
+    CP1: "الصف الأول", CP2: "الصف الثاني", CE1: "الصف الثالث",
+    CE2: "الصف الرابع", CM1: "الصف الخامس", CM2: "الصف السادس",
+    "6ème": "الصف الأول المتوسط", "5ème": "الصف الثاني المتوسط",
+    "4ème": "الصف الثالث المتوسط", "3ème": "الصف الرابع المتوسط",
+    "6e": "الصف الأول المتوسط", "5e": "الصف الثاني المتوسط",
+    "4e": "الصف الثالث المتوسط", "3e": "الصف الرابع المتوسط",
+  };
+  for (const [level, arabic] of Object.entries(expected)) {
+    assert.equal(arabicClassListLevel(level, level + " — Arabe"), arabic + " (" + level + ")");
+  }
   assert.equal(arabicClassListLevel("unknown", "Custom AR"), "Custom AR");
 });
 
