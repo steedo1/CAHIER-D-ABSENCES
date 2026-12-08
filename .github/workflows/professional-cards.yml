@@ -1,0 +1,42 @@
+name: Professional cards verification
+on:
+  push:
+    branches: [feature/nexa-professional-cards-20261207]
+  pull_request:
+    branches: [migration-render-test-20261021]
+    paths:
+      - 'src/**/professional*'
+      - 'src/app/production-nexa/professionnelles/**'
+      - 'src/app/api/production-nexa/professional/**'
+      - 'src/app/admin/personnel/**'
+      - 'src/app/api/admin/staff/**'
+      - 'src/components/admin/StaffProfessionalForm.tsx'
+      - 'src/components/admin/ProfessionalCardSettings.tsx'
+      - 'test/professional-card*'
+      - 'docs/*professional*.sql'
+      - '.github/workflows/professional-cards.yml'
+permissions:
+  contents: read
+concurrency:
+  group: professional-cards-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:9
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: isolated-build-placeholder
+      SUPABASE_SERVICE_ROLE_KEY: isolated-build-placeholder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx --test test/professional-card-pdf.test.ts test/professional-card-roster.test.ts
+      - run: npm run typecheck
+      - run: npm run build
