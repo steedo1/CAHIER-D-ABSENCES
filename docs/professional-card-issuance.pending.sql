@@ -44,3 +44,23 @@ alter table public.nexa_professional_downloads enable row level security;
 revoke all on public.nexa_professional_downloads from public,anon,authenticated;
 grant select,insert on public.nexa_professional_downloads to service_role;
 grant usage,select on sequence public.nexa_professional_downloads_id_seq to service_role;
+
+create table public.nexa_professional_orders (
+ id uuid primary key default gen_random_uuid(),
+ institution_id uuid not null references public.institutions(id),
+ academic_year text not null check(academic_year ~ '^[0-9]{4}-[0-9]{4}$'),
+ submitted_by uuid not null,
+ profile_ids uuid[] not null check(cardinality(profile_ids) between 1 and 10),
+ selection_digest text not null check(length(selection_digest)=64),
+ status text not null default 'pending' check(status in ('pending','completed','cancelled')),
+ archive_id uuid references public.nexa_professional_archives(id),
+ completed_by uuid,
+ completed_at timestamptz,
+ created_at timestamptz not null default now(),
+ check ((status='completed')=(archive_id is not null and completed_at is not null and completed_by is not null))
+);
+create unique index nexa_professional_order_open on public.nexa_professional_orders(institution_id,academic_year,selection_digest) where status='pending';
+create index nexa_professional_order_school on public.nexa_professional_orders(institution_id,academic_year,created_at desc);
+alter table public.nexa_professional_orders enable row level security;
+revoke all on public.nexa_professional_orders from public,anon,authenticated;
+grant select,insert,update on public.nexa_professional_orders to service_role;
