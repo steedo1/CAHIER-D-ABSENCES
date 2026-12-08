@@ -46,6 +46,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:school-cards
+      - run: node --import tsx --test test/professional-card-pdf.test.ts test/professional-card-roster.test.ts
       - run: node --import tsx --test test/document-national-emblem.test.mjs
       - run: npm run test:multicycle
       - run: npm run test:cloud-pwa

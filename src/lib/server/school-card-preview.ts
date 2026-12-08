@@ -18,7 +18,7 @@ export async function protectedCardPreview(ctx: CardScope, item: SchoolCard) {
   finally { previewsInFlight -= 1; }
 }
 
-async function previewSource(source: string | null, trustedOrigins: (string | undefined)[]) {
+export async function previewSource(source: string | null, trustedOrigins: (string | undefined)[]) {
   if (!source) return;
   const localImage = /^data:image\/(?:png|jpe?g|webp);base64,([a-z0-9+/=]+)$/i.exec(source);
   if (localImage && localImage[1].length <= 7_000_000) return Buffer.from(localImage[1], "base64");
@@ -41,7 +41,7 @@ async function previewSource(source: string | null, trustedOrigins: (string | un
   return Buffer.concat(chunks, total);
 }
 
-async function lowResImage(source: Promise<Buffer | undefined>, width: number, height: number) {
+export async function lowResImage(source: Promise<Buffer | undefined>, width: number, height: number) {
   const bytes = await source;
   if (!bytes) return;
   const jpeg = await sharp(bytes, { limitInputPixels: 20_000_000 }).rotate()

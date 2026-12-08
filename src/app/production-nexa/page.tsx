@@ -14,6 +14,7 @@ export default async function ProductionPage() {
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-6">
         <div><p className="text-sm text-emerald-100">Nexa Digital SARL</p><h1 className="text-3xl font-semibold">Production Nexa</h1></div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
+          {!("error" in access) && canProduce(access, "cards.read") && <Link href="/production-nexa/professionnelles" className="rounded-lg bg-white px-3 py-2 font-semibold text-emerald-950">Cartes professionnelles</Link>}
           {!("error" in access) && !access.account && <Link href="/super/production-nexa" className="underline">Supervision</Link>}
           <Link href="/logout" className="rounded-lg border border-emerald-300 px-3 py-2">Se déconnecter</Link>
         </div>
