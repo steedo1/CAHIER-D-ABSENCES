@@ -637,12 +637,12 @@ export default function ClassListPrintPage() {
   const resultValues = seriesFamily && effectiveTrack === "standard"
     ? rosterSeriesValues(rawResultValues, seriesById, seriesChoices) : rawResultValues;
   const printedStudents = alphabeticStudents.filter(student => !selectedSeries || seriesById.get(student.id) === selectedSeries);
-  if (resultsReady) printedStudents.sort((a, b) => compareRosterMerit(resultValues[a.id], resultValues[b.id]));
+  const mixedRanks = !!seriesFamily && !selectedSeries && resultsReady && students.some(student => seriesChoices.includes(student.official_track_code || ""));
+  if (resultsReady) printedStudents.sort((a, b) => compareRosterMerit(resultValues[a.id], resultValues[b.id], mixedRanks));
   const printClassLabel = selectedSeries
     ? arabicClassLabel + " — " + studentSeriesLabel(selectedSeries) : arabicClassLabel;
   const printedGirls = selectedSeries ? printedStudents.filter(student => sexShort(student.gender) === "F").length : data?.totals.girls || 0;
   const printedBoys = selectedSeries ? printedStudents.filter(student => sexShort(student.gender) === "M").length : data?.totals.boys || 0;
-  const mixedRanks = !!seriesFamily && !selectedSeries && resultsReady;
   const seriesControls = seriesFamily ? (
     <label className="mt-3 flex flex-col gap-1 text-sm font-medium">Classe pédagogique
       <select value={selectedSeries} onChange={event => setSeriesFilter(event.target.value)} className="rounded-lg border bg-white px-3 py-2">
