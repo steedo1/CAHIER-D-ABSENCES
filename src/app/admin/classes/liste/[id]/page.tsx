@@ -621,11 +621,11 @@ export default function ClassListPrintPage() {
   const configuredTrack = data?.class.teaching_track;
   const availableTracks = currentResults?.tracks || [];
   const effectiveTrack = availableTracks.includes("standard") ? "standard" :
-    configuredTrack && availableTracks.includes(configuredTrack) ? configuredTrack :
+    configuredTrack ? (availableTracks.includes(configuredTrack) ? configuredTrack : null) :
     availableTracks.length === 1 ? availableTracks[0] :
     resultTrack && availableTracks.includes(resultTrack) ? resultTrack : null;
   const resultsReady = resultsMode === "auto" && wantsResults && !!currentResults && !currentResults.error && !!effectiveTrack;
-  const resultValues = resultsReady && effectiveTrack ? currentResults?.values[effectiveTrack] || {} : {};
+  const resultValues: Record<string, RosterResult> = resultsReady && effectiveTrack ? currentResults?.values[effectiveTrack] || {} : {};
   const blockResultsPrint = wantsResults && resultsMode === "auto" && !resultsReady;
   const resultsLoading = wantsResults && resultsMode === "auto" && !!resultKey && !currentResults;
 
@@ -636,6 +636,7 @@ export default function ClassListPrintPage() {
   useEffect(() => {
     if (!wantsResults || !classId || !resultYear) return;
     const controller = new AbortController();
+    let disposed = false;
     const timeout = window.setTimeout(() => controller.abort(), 15000);
     const query = new URLSearchParams({ class_id: classId, academic_year: resultYear });
     void fetch("/api/admin/institution/grading-periods?" + query, { cache: "no-store", signal: controller.signal })
@@ -645,9 +646,9 @@ export default function ClassListPrintPage() {
         const items: RosterResultPeriod[] = (Array.isArray(body.items) ? body.items : []).filter(
           (item: RosterResultPeriod) => item.is_active !== false && item.id && item.start_date && item.end_date);
         if (!controller.signal.aborted) setResultPeriods({ key: resultScope, items, error: "" });
-      }).catch(() => { if (!controller.signal.aborted) setResultPeriods({ key: resultScope, items: [], error: "Périodes indisponibles." }); })
+      }).catch(() => { if (!disposed) setResultPeriods({ key: resultScope, items: [], error: "Périodes indisponibles." }); })
       .finally(() => window.clearTimeout(timeout));
-    return () => { controller.abort(); window.clearTimeout(timeout); };
+    return () => { disposed = true; controller.abort(); window.clearTimeout(timeout); };
   }, [classId, resultYear, resultScope, wantsResults]);
 
   useEffect(() => {
@@ -713,7 +714,7 @@ export default function ClassListPrintPage() {
   const resultControls = wantsResults ? (
     <div className="mt-3 grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
       <label className="flex flex-col gap-1 font-medium">Période
-        <select value={resultPeriodId} onChange={e => { setResultPeriodId(e.target.value); setResultTrack(""); }}
+        <select value={resultPeriodId} onChange={e => { setTermResults({ key: "", tracks: [], values: {}, error: "" }); setResultPeriodId(e.target.value); setResultTrack(""); }}
           className="rounded-lg border bg-white px-3 py-2">
           <option value="">Choisir le trimestre / la période</option>
           {periodChoices.map(period => <option key={period.id} value={period.id}>{period.label || period.short_label || period.code || period.id}</option>)}
@@ -721,11 +722,12 @@ export default function ClassListPrintPage() {
       </label>
       <div className="flex flex-wrap gap-4">
         <label className="flex items-center gap-2"><input type="radio" name="results-mode" checked={resultsMode === "blank"} onChange={() => setResultsMode("blank")} />Liste vierge</label>
-        <label className="flex items-center gap-2"><input type="radio" name="results-mode" checked={resultsMode === "auto"} onChange={() => setResultsMode("auto")} />Liste préremplie</label>
+        <label className="flex items-center gap-2"><input type="radio" name="results-mode" checked={resultsMode === "auto"} onChange={() => { setTermResults({ key: "", tracks: [], values: {}, error: "" }); setResultsMode("auto"); }} />Liste préremplie</label>
       </div>
       {resultPeriods.key === resultScope && resultPeriods.error && <p role="alert" className="text-xs text-red-700">{resultPeriods.error}</p>}
       {resultsLoading && <p role="status" className="text-xs text-slate-600">Chargement des résultats…</p>}
       {resultsMode === "auto" && currentResults?.error && <p role="alert" className="text-xs text-red-700">{currentResults.error} Choisissez la liste vierge pour imprimer sans résultats.</p>}
+      {resultsMode === "auto" && configuredTrack && currentResults && !currentResults.error && !effectiveTrack && <p role="alert" className="text-xs text-red-700">Le cursus de cette classe ne dispose pas de résultats pour cette période.</p>}
       {resultsMode === "auto" && !configuredTrack && availableTracks.length > 1 && <label className="flex flex-col gap-1">Cursus
         <select value={resultTrack} onChange={e => setResultTrack(e.target.value as ResultTrack | "")} className="rounded-lg border bg-white px-3 py-2">
           <option value="">Choisir le cursus</option>
