@@ -30,7 +30,7 @@
     "clsx": "^2.1.1",
     "libphonenumber-js": "^1.12.24",
     "lucide-react": "^0.546.0",
-    "next": "15.5.28",
+    "next": "15.5.29",
     "papaparse": "^5.5.3",
     "pdf-parse": "^2.4.5",
     "pdfkit": "^0.17.2",
@@ -68,6 +68,7 @@
     "next": {
       "postcss": "8.5.23",
       "sharp": "0.35.5"
-    }
+    },
+    "unzipper": "0.12.4"
   }
 }
