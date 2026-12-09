@@ -17,13 +17,13 @@ export function rosterAverageTone(value: ClassListResult | undefined): AverageTo
 }
 // The alphabetic input is already sorted. Stable ties retain that order;
 // non-ranked pupils follow ranked pupils, even when an average is available.
-export function compareRosterMerit(a: ClassListResult | undefined, b: ClassListResult | undefined): number {
+export function compareRosterMerit(a: ClassListResult | undefined, b: ClassListResult | undefined, mixedSeries = false): number {
   const aa = ratio(a), bb = ratio(b);
   const ar = a?.rank != null && a.rank > 0 && aa != null;
   const br = b?.rank != null && b.rank > 0 && bb != null;
   if (ar !== br) return ar ? -1 : 1;
   if (!ar || aa == null || bb == null) return 0;
-  return bb - aa || (a!.rank! - b!.rank!);
+  return mixedSeries ? bb - aa || (a!.rank! - b!.rank!) : a!.rank! - b!.rank!;
 }
 const normalized = (value: unknown) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 export function rosterSeriesFamily(label: unknown, level: unknown, codes: Array<string | null | undefined>): "1ere" | "tle" | null {
