@@ -1,3 +1,4 @@
+import { withGradeEntryStates } from "@/lib/server/grade-entry-controls";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseServerClient, getVerifiedServerUser } from "@/lib/supabase-server";
 import { getSupabaseServiceClient } from "@/lib/supabaseAdmin";
@@ -101,7 +102,7 @@ export async function GET(req: NextRequest) {
       formation_code: resolved.context?.formationCode || null,
       resolved_scope: resolved.resolvedScope,
       fallback_to_common: resolved.fallbackToCommon,
-      items: resolved.items,
+      items: await withGradeEntryStates(supabase, resolved.items),
     });
   } catch (dbErr: any) {
     return NextResponse.json(

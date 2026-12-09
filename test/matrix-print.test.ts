@@ -44,10 +44,11 @@ test("La matrice trimestrielle A4 imprime les noms complets et un vrai pied de p
 });
 
 
-test("La matrice à l’écran utilise les mêmes abrégés et conserve les libellés complets en infobulle et CSV", () => {
+test("La matrice à l’écran conserve les libellés complets ; seuls les PDF utilisent des abrégés", () => {
   const page = readFileSync("src/app/admin/notes/matrices/page.tsx", "utf8");
   assert.ok(page.includes('title={s.subject_name || "Matière"}'));
-  assert.ok(page.includes("{matrixPrintSubjectLabel(s.subject_name)}"));
+  assert.ok(page.includes('{s.subject_name || "Matière"}'));
+  assert.ok(!page.includes("{matrixPrintSubjectLabel(s.subject_name)}"));
   assert.ok(page.includes('...subjects.map((s) => s.subject_name || "Matière")'));
 });
 

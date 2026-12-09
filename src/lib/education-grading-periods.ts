@@ -1,4 +1,3 @@
-import { withGradeEntryStates } from "@/lib/server/grade-entry-controls";
 import type { GradeEntryState } from "@/lib/grade-entry-state";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -128,7 +127,7 @@ async function listCommonPeriods(
     .order("order_index", { ascending: true });
 
   if (error) throw error;
-  return withGradeEntryStates(srv, (data || []).map(mapDisplayCode));
+  return (data || []).map(mapDisplayCode);
 }
 
 async function listEducationPeriods(
@@ -150,7 +149,7 @@ async function listEducationPeriods(
     .order("order_index", { ascending: true });
 
   if (error) throw error;
-  return withGradeEntryStates(srv, (data || []).map(mapDisplayCode));
+  return (data || []).map(mapDisplayCode);
 }
 
 /**
@@ -173,7 +172,7 @@ async function listSchoolProgramPeriods(
     .eq("formation_code", schoolPeriodFormationCode(cycle, track))
     .order("order_index", { ascending: true });
   if (error) throw error;
-  return withGradeEntryStates(srv, (data || []).map(mapDisplayCode));
+  return (data || []).map(mapDisplayCode);
 }
 
 export async function listApplicableGradePeriods(

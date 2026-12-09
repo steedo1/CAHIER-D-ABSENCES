@@ -448,7 +448,7 @@ async function validateExplicitGradePeriod(
     return { ok: false, error: "EVAL_DATE_OUTSIDE_GRADING_PERIOD" };
   }
 
-  return { ok: true, period };
+  return { ok: true, period: (await withGradeEntryState(srv, period))! };
 }
 
 async function getClosedPeriodResponseIfNeeded(

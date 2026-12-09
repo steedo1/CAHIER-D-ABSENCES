@@ -317,6 +317,7 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      period = { ...period, entry_state: rawPeriod?.entry_state };
       academic_year = period.academic_year;
       grading_period_id = period.id;
     }
