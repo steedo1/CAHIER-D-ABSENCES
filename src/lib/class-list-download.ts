@@ -1,6 +1,7 @@
 // Client-side class-list PDF: no pupil data leaves the browser.
+import { averagePalette, type AverageTone } from "./class-list-results";
 type Column = { label: string; kind: string };
-type Input = { school: string; classLabel: string; year: string; staff: string[]; columns: Column[]; rows: string[][]; landscape: boolean; logo?: string; provisional?: boolean };
+type Input = { school: string; classLabel: string; year: string; staff: string[]; columns: Column[]; rows: string[][]; averageTones?: string[]; landscape: boolean; logo?: string; provisional?: boolean };
 
 export async function downloadClassListBlob(input: Input): Promise<Blob> {
   const PDFDocument = (await import("pdfkit/js/pdfkit.standalone.js")).default;
@@ -65,7 +66,7 @@ export async function downloadClassListBlob(input: Input): Promise<Blob> {
 
   }
   header();
-  for (const row of input.rows) {
+  for (const [rowIndex, row] of input.rows.entries()) {
     doc.fontSize(nameSize);
     const height = Math.max(input.landscape ? 14 : 20, ...row.map((value, i) => {
       const size = i === nameIndex ? nameSize : 8;
@@ -75,9 +76,14 @@ export async function downloadClassListBlob(input: Input): Promise<Blob> {
     if (y + height > bottom()) { footer(); header(); }
     let x = margin;
     for (let i = 0; i < widths.length; i++) {
-      doc.lineWidth(0.45).strokeColor("#4b5563").rect(x, y, widths[i], height).stroke();
+      const tone = input.averageTones?.[rowIndex];
+      const palette = input.columns[i].kind === "col-average" && (tone === "pass" || tone === "near" || tone === "low")
+        ? averagePalette[tone as AverageTone] : undefined;
+      doc.save().lineWidth(0.45).strokeColor("#4b5563").rect(x, y, widths[i], height);
+      if (palette) doc.fillAndStroke(palette.fill, "#4b5563"); else doc.stroke();
+      doc.restore();
       const value = row[i] || "";
-      if (value) doc.fillColor("#111827").fontSize(i === nameIndex ? nameSize : 8).text(value, x + 2, y + cellPadding / 2, {
+      if (value) doc.fillColor(palette?.text || "#111827").fontSize(i === nameIndex ? nameSize : 8).text(value, x + 2, y + cellPadding / 2, {
         width: widths[i] - 4, height: height - cellPadding / 2, align: i === nameIndex ? "left" : "center", lineGap: 0,
       });
       x += widths[i];
