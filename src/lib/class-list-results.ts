@@ -36,6 +36,7 @@ export function rosterSeriesFamily(label: unknown, level: unknown, codes: Array<
   return first && !last ? "1ere" : last && !first ? "tle" : null;
 }
 export function rosterSeriesValues(values: Record<string, ClassListResult>, seriesById: ReadonlyMap<string,string>, choices: readonly string[]): Record<string, ClassListResult> {
+  if (![...seriesById.values()].some(code => choices.includes(code))) return values;
   const result: Record<string, ClassListResult> = {};
   for (const [id, value] of Object.entries(values)) {
     result[id] = { ...value, rank: null, size: undefined };
