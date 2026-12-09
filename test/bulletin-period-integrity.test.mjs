@@ -38,3 +38,11 @@ test("both bulletin entry points use official dates and retain media indicators"
     assert.ok(source.includes('onError={() => setFailedPhotoUrl(photoUrl)}'));
   }
 });
+
+test("matrix and council request the same explicit official period as report cards", () => {
+  const matrix = readFileSync(new URL("../src/app/admin/notes/matrices/page.tsx", import.meta.url), "utf8");
+  const council = readFileSync(new URL("../src/app/admin/notes/conseil-classe/page.tsx", import.meta.url), "utf8");
+  assert.ok(matrix.includes("grading_period_id: selectedPeriod.id"));
+  assert.ok(council.includes('params.set("grading_period_id", selectedPeriod.id)'));
+  assert.ok(council.includes('p.set("grading_period_id", period.id)'));
+});
