@@ -1,4 +1,5 @@
 import { isTrustedAppOrigin } from "@/lib/request-origin";
+import { bulletinEvaluationPeriodFilter } from "@/lib/grades/bulletin-evaluation-period.mjs";
 import { directAverageMap, directComponentAverageMap, finalSubjectAverage } from "@/lib/grades/direct-subject-averages";
 import { frenchComponentContribution } from "@/lib/grades/french-component-points";
 // src/app/api/admin/grades/bulletin/route.ts
@@ -1737,8 +1738,8 @@ async function loadBulletin(
 
   const { searchParams } = new URL(req.url);
   const classId = searchParams.get("class_id");
-  const dateFrom = searchParams.get("from");
-  const dateTo = searchParams.get("to");
+  let dateFrom = searchParams.get("from");
+  let dateTo = searchParams.get("to");
   const exportLight = ["1", "true", "yes", "on"].includes(
     String(searchParams.get("export_light") || "").toLowerCase()
   );
@@ -1951,12 +1952,11 @@ async function loadBulletin(
     if (requestedPeriodId && !matchedPeriod) {
       return NextResponse.json({ ok: false, error: "Période de bulletin non applicable à cette classe." }, { status: 400 });
     }
-    if (requestedPeriodId && matchedPeriod &&
-      (String(matchedPeriod.start_date || "") !== String(dateFrom || "") ||
-       String(matchedPeriod.end_date || "") !== String(dateTo || ""))) {
-      return NextResponse.json({
-        ok: false, error: "Les dates du bulletin ne correspondent pas au trimestre choisi. Rétablissez les dates de cette période.",
-      }, { status: 409 });
+    // An applicable period ID is authoritative. A stale client date or
+    // temporary entry extension must not block reading official grades.
+    if (matchedPeriod) {
+      dateFrom = matchedPeriod.start_date;
+      dateTo = matchedPeriod.end_date;
     }
 
     if (matchedPeriod) {
@@ -2474,8 +2474,13 @@ async function loadBulletin(
       .eq("class_id", classId)
       .eq("is_published", true);
 
-    if (dateFrom) evalQuery = evalQuery.gte("eval_date", dateFrom);
-    if (dateTo) evalQuery = evalQuery.lte("eval_date", dateTo);
+    if (periodMeta.id && dateFrom && dateTo) {
+      // Explicit period membership wins; date fallback only for legacy rows.
+      evalQuery = evalQuery.or(bulletinEvaluationPeriodFilter(periodMeta.id, dateFrom, dateTo));
+    } else {
+      if (dateFrom) evalQuery = evalQuery.gte("eval_date", dateFrom);
+      if (dateTo) evalQuery = evalQuery.lte("eval_date", dateTo);
+    }
 
     const { data: evalData, error: evalErr } = await evalQuery;
 
@@ -4088,13 +4093,15 @@ async function loadBulletin(
       });
 
       // evals publiées sur la période
-      const { data: eData, error: eErr } = await srvClient
+      let periodEvalQuery = srvClient
         .from("grade_evaluations")
         .select("id, class_id, subject_id, teacher_id, eval_date, scale, coeff, is_published, subject_component_id")
         .eq("class_id", classId)
-        .eq("is_published", true)
-        .gte("eval_date", from)
-        .lte("eval_date", to);
+        .eq("is_published", true);
+      periodEvalQuery = periodId
+        ? periodEvalQuery.or(bulletinEvaluationPeriodFilter(periodId, from, to))
+        : periodEvalQuery.gte("eval_date", from).lte("eval_date", to);
+      const { data: eData, error: eErr } = await periodEvalQuery;
 
       if (eErr) throw eErr;
 
