@@ -1,3 +1,5 @@
+import { gradeEntryClosed, type GradeEntryState } from "@/lib/grade-entry-state";
+import { withGradeEntryState } from "@/lib/server/grade-entry-controls";
 import { teacherHasGradeAssignment } from "@/lib/server/teacher-grade-assignments";
 import { DIRECT_AVERAGES_PREFIX } from "@/lib/grades/direct-subject-averages";
 // src/app/api/grades/adjustments/bulk/route.ts
@@ -45,13 +47,13 @@ type GradePeriodRow = {
   academic_year: string;
   start_date: string | null;
   end_date: string | null;
+  entry_state?: GradeEntryState;
   is_active: boolean | null;
   order_index: number | null;
 };
 
 function isClosedByEndDate(period: GradePeriodRow | null): boolean {
-  if (!period?.end_date) return false;
-  return serverTodayIsoDate() > period.end_date;
+  return gradeEntryClosed(period, serverTodayIsoDate());
 }
 
 /* ───────────────── Access helper prof / admin / compte-classe ───────────────── */
@@ -200,7 +202,7 @@ async function getGradePeriodById(
     return null;
   }
 
-  return (data as GradePeriodRow | null) ?? null;
+  return withGradeEntryState(svc, (data as unknown as GradePeriodRow | null) ?? null);
 }
 
 function applyNullishEq<T extends { eq: Function; is: Function }>(

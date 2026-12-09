@@ -122,13 +122,13 @@ test("no legacy grade approval screens or polling remain for Franco-Arabic admin
   assert.match(teacher,/Notifications des parents mises en file d’envoi/);
 });
 
-test("security patch Next.js 15.5.28 is pinned for npm ci and Render", () => {
+test("security patch Next.js 15.5.29 is pinned for npm ci and Render", () => {
   const pkg=JSON.parse(readFileSync("package.json","utf8"));
   const lock=JSON.parse(readFileSync("package-lock.json","utf8"));
-  assert.equal(pkg.dependencies.next, "15.5.28");
-  assert.equal(lock.packages["node_modules/next"].version, "15.5.28");
-  assert.equal(lock.packages["node_modules/@next/env"].version, "15.5.28");
-  assert.equal(lock.packages[""].dependencies.next, "15.5.28");
+  assert.equal(pkg.dependencies.next, "15.5.29");
+  assert.equal(lock.packages["node_modules/next"].version, "15.5.29");
+  assert.equal(lock.packages["node_modules/@next/env"].version, "15.5.29");
+  assert.equal(lock.packages[""].dependencies.next, "15.5.29");
 });
 
 test("Franco-Arabic evaluation creation requires the assigned subject in the class", async () => {

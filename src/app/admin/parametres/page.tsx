@@ -20,6 +20,7 @@ import SchoolBulletinSettings from "@/components/admin/SchoolBulletinSettings";
 import SchoolCoefficientsClassicWorkflow from "@/components/admin/SchoolCoefficientsClassicWorkflow";
 import SchoolBulletinModelPicker from "@/components/admin/SchoolBulletinModelPicker";
 import SchoolGradingPeriodsEditor from "@/components/admin/SchoolGradingPeriodsEditor";
+import GradeEntryControls from "@/components/admin/GradeEntryControls";
 import PrimaryEvaluationEventsEditor from "@/components/admin/PrimaryEvaluationEventsEditor";
 import { getEvaluationSettingsScope } from "@/lib/grades/evaluation-settings-scope";
 import EducationScopeSwitcher, {
@@ -3796,6 +3797,7 @@ export default function AdminSettingsPage() {
 
         {activeTab === "grading-periods" && (
           <>
+            <GradeEntryControls key={selectedAcademicYear} academicYear={selectedAcademicYear} />
             {hasSpecializedSettings ? (
               <div className="space-y-6">
                 {evaluationSettingsScope.showPrimaryEvents && <PrimaryEvaluationEventsEditor key={selectedAcademicYear} academicYear={selectedAcademicYear} />}

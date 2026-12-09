@@ -4,7 +4,7 @@ import { FileSpreadsheet, Printer } from "lucide-react";
 import type { InspectionSchool } from "@/lib/inspection-effectifs-dimbokro";
 type Event = {code:string;label:string;date:string;kind:string};
 type Mark = {score:number;scale:number};
-type Candidate = {id:string;name:string;matricule:string;gender:string;marks:(Mark|null)[]};
+type Candidate = {id:string;name:string;matricule:string;gender:string;marks:(Mark|null)[];excludedByDefault?:boolean};
 type Result = {event:Event;rows:Candidate[];warnings:string[];regionalDirection:string};
 const esc=(v:unknown)=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
 const fmt=(n:number)=>n.toLocaleString("fr-FR",{maximumFractionDigits:2});
@@ -52,6 +52,10 @@ export default function InspectionCompositions({school}:{school:InspectionSchool
   const [error,setError]=useState("");
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
+  const [candidates,setCandidates]=useState<Candidate[]>([]);
+  const [excluded,setExcluded]=useState<string[]>([]);
+  const [candidateLoading,setCandidateLoading]=useState(false);
+  const [candidateEvent,setCandidateEvent]=useState("");
   useEffect(()=>{
     let active=true;
     load<{events:Event[];regionalDirection:string}>().then(data=>{
@@ -63,8 +67,19 @@ export default function InspectionCompositions({school}:{school:InspectionSchool
     }).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});
     return ()=>{active=false;};
   },[school.academicYear,school.dimbokro]);
+  useEffect(()=>{
+    let active=true;
+    setCandidates([]);setExcluded([]);setCandidateEvent("");
+    if(!event){setCandidateLoading(false);return;}
+    setCandidateLoading(true);
+    load<Result>("?event="+encodeURIComponent(event)+"&filled=0").then(data=>{
+      if(!active)return;
+      setCandidates(data.rows);setExcluded(data.rows.filter(r=>r.excludedByDefault).map(r=>r.id));setCandidateEvent(event);
+    }).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setCandidateLoading(false);});
+    return ()=>{active=false;};
+  },[event,school.academicYear]);
   async function generate(filled:boolean){
-    if(!event||busy)return;
+    if(!event||busy||candidateEvent!==event||candidateLoading)return;
     const value=threshold.trim()?Number(threshold.replace(",",".")):null;
     if(filled&&value!==null&&(!Number.isFinite(value)||value<0||value>10)){setError("Le seuil doit être compris entre 0 et 10.");return;}
     const popup=window.open("","_blank");
@@ -73,12 +88,17 @@ export default function InspectionCompositions({school}:{school:InspectionSchool
     setError("");setBusy(true);
     try{
       const data=await load<Result>("?event="+encodeURIComponent(event)+"&filled="+(filled?"1":"0"));
-      const html=buildInspectionCompositionHtml(school,data,number,drena,filled,value);
+      const previewIds=new Set(candidates.map(r=>r.id));
+      const omitted=new Set(excluded);
+      if(data.rows.length!==previewIds.size||data.rows.some(r=>!previewIds.has(r.id)))throw Error("La liste des candidats a changé. Rechargez la page.");
+      const rows=data.rows.filter(r=>!omitted.has(r.id));
+      if(!rows.length)throw Error("Sélectionnez au moins un candidat.");
+      const html=buildInspectionCompositionHtml(school,{...data,rows},number,drena,filled,value);
       popup.document.open();popup.document.write(html);popup.document.close();popup.focus();
     }catch(e){popup.close();setError(e instanceof Error?e.message:"Impossible de générer la fiche.");}
     finally{setBusy(false);}
   }
-  const disabled=busy||loading||!event||!drena.trim()||!school.inspection.trim()||!school.locality.trim();
+  const disabled=busy||loading||candidateLoading||candidateEvent!==event||candidates.length===excluded.length||!event||!drena.trim()||!school.inspection.trim()||!school.locality.trim();
   const field="mt-1 w-full rounded-lg border border-slate-300 p-2";
   return <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <div className="flex items-start gap-3"><div className="rounded-xl bg-sky-50 p-3 text-sky-700"><FileSpreadsheet className="h-6 w-6"/></div><div><h2 className="text-lg font-semibold text-slate-900">Résultats des compositions</h2><p className="mt-1 text-sm text-slate-600">CM2 français · Liste nominative par ordre alphabétique · A4 paysage</p></div></div>
@@ -89,6 +109,12 @@ export default function InspectionCompositions({school}:{school:InspectionSchool
       <label className="text-sm font-medium text-slate-700">Seuil d’admission sur 10 (facultatif)<input className={field} inputMode="decimal" value={threshold} onChange={e=>setThreshold(e.target.value)} placeholder="À confirmer par l’école" disabled={busy}/></label>
     </div>
     {!loading&&!events.length&&<p className="mt-3 text-sm text-amber-700">Aucune composition CM2 français configurée pour cette année.</p>}
+    {candidateLoading&&<p className="mt-3 text-sm text-slate-600">Chargement des candidats…</p>}
+    {candidateEvent===event&&candidates.length>0&&<details className="mt-4 rounded-lg border border-slate-200 p-3">
+      <summary className="cursor-pointer text-sm font-medium">Candidats à imprimer ({candidates.length-excluded.length}/{candidates.length})</summary>
+      <p className="mt-2 text-xs text-slate-500">Décochez uniquement les élèves à retirer de cette fiche IEPP. Leur dossier scolaire reste inchangé.</p>
+      <div className="mt-2 max-h-64 space-y-2 overflow-y-auto">{candidates.map(r=><label key={r.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!excluded.includes(r.id)} disabled={busy} onChange={e=>setExcluded(old=>e.target.checked?old.filter(id=>id!==r.id):[...old,r.id])}/>{r.name}</label>)}</div>
+    </details>}
     <div className="mt-5 flex flex-wrap gap-3">
       <button type="button" disabled={disabled} onClick={()=>generate(false)} className="inline-flex items-center gap-2 rounded-xl bg-sky-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"><Printer className="h-4 w-4"/>Fiche nominative vierge</button>
       <button type="button" disabled={disabled} onClick={()=>generate(true)} className="inline-flex items-center gap-2 rounded-xl border border-sky-700 px-4 py-3 text-sm font-semibold text-sky-800 disabled:opacity-50"><Printer className="h-4 w-4"/>Fiche avec résultats publiés</button>

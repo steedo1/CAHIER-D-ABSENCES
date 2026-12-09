@@ -1,3 +1,4 @@
+import type { GradeEntryState } from "@/lib/grade-entry-state";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   schoolPeriodFormationCode,
@@ -30,6 +31,7 @@ export type ScopedGradePeriodRow = {
   kind: string | null;
   start_date: string | null;
   end_date: string | null;
+  entry_state?: GradeEntryState;
   order_index: number | null;
   is_active: boolean | null;
   coeff: number | null;

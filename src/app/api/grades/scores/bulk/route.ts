@@ -1,3 +1,5 @@
+import { gradeEntryClosed, type GradeEntryState } from "@/lib/grade-entry-state";
+import { withGradeEntryState } from "@/lib/server/grade-entry-controls";
 import { gradeClassAccess } from "@/lib/server/teacher-grade-assignments";
 import { withPrimaryDisplayScale } from "@/lib/grades/primary-storage-scale";
 import { parsePrimaryEventTitle } from "@/lib/grades/primary-evaluation-events";
@@ -40,6 +42,7 @@ type PublicationStatus =
 type GradePeriodRow = {
   id: string;
   end_date: string | null;
+  entry_state?: GradeEntryState;
   is_active: boolean | null;
 };
 
@@ -75,8 +78,7 @@ function serverTodayIsoDate() {
 }
 
 function isClosedByEndDate(period: GradePeriodRow | null): boolean {
-  if (!period?.end_date) return false;
-  return serverTodayIsoDate() > period.end_date;
+  return gradeEntryClosed(period, serverTodayIsoDate());
 }
 
 function normalizePublicationStatus(value: unknown): PublicationStatus {
@@ -413,7 +415,7 @@ export async function POST(req: NextRequest) {
         return bad(periodErr.message || "GRADE_PERIOD_FETCH_FAILED", 500);
       }
 
-      const period = (periodRow ?? null) as unknown as GradePeriodRow | null;
+      const period = await withGradeEntryState(srv, (periodRow ?? null) as unknown as GradePeriodRow | null);
 
       if (isClosedByEndDate(period)) {
         return bad("GRADING_PERIOD_CLOSED", 423, {
