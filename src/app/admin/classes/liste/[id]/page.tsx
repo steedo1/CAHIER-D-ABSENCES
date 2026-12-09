@@ -19,6 +19,16 @@ import {
   isValidWrittenArabicName,
 } from "@/lib/class-list-arabic";
 
+type RosterResultPeriod = { id: string; code: string | null; label: string | null; short_label?: string | null; start_date: string; end_date: string; is_active?: boolean | null; primary_event_code?: string };
+type RosterResult = { average: number | null; rank: number | null; size?: number; denominator?: number };
+type ResultTrack = "french" | "arabic" | "standard";
+type RosterResultState = { key: string; tracks: ResultTrack[]; values: Partial<Record<ResultTrack, Record<string, RosterResult>>>; error: string };
+const finiteResult = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) ? value : null;
+const formatRosterAverage = (value: RosterResult | undefined) => value?.average == null ? "" :
+  value.average.toFixed(2).replace(".", ",") + (value.denominator && value.denominator !== 20 ? "/" + value.denominator : "");
+const formatRosterRank = (value: RosterResult | undefined) => value?.rank == null ? "" :
+  String(value.rank) + (value.rank === 1 ? "er" : "e") + (value.size ? "/" + value.size : "");
+
 type ProfileMini = {
   id: string;
   display_name: string | null;
@@ -388,6 +398,11 @@ export default function ClassListPrintPage() {
   const [noteCount, setNoteCount] = useState(4);
   const [showAverage, setShowAverage] = useState(false);
   const [showRank, setShowRank] = useState(false);
+  const [resultsMode, setResultsMode] = useState<"blank" | "auto">("blank");
+  const [resultPeriodId, setResultPeriodId] = useState("");
+  const [resultTrack, setResultTrack] = useState<ResultTrack | "">("");
+  const [resultPeriods, setResultPeriods] = useState<{ key: string; items: RosterResultPeriod[]; error: string }>({ key: "", items: [], error: "" });
+  const [termResults, setTermResults] = useState<RosterResultState>({ key: "", tracks: [], values: {}, error: "" });
   const [showMatricule, setShowMatricule] = useState(true);
   const [showAffect, setShowAffect] = useState(true);
   const [showBirth, setShowBirth] = useState(true);
@@ -595,6 +610,167 @@ export default function ClassListPrintPage() {
   );
 
   const primaryList = data?.school_cycle === "primary";
+  const resultYear = data?.class.academic_year || data?.academic_year.code || "";
+  const resultScope = classId + ":" + resultYear;
+  const wantsResults = showAverage || showRank;
+  const periodChoices = resultPeriods.key === resultScope ? resultPeriods.items : [];
+  const selectedResultPeriod = periodChoices.find(period => period.id === resultPeriodId);
+  const resultPeriodLabel = selectedResultPeriod?.label || selectedResultPeriod?.short_label || selectedResultPeriod?.code || "";
+  const resultKey = selectedResultPeriod ? resultScope + ":" + selectedResultPeriod.id : "";
+  const currentResults = resultKey && termResults.key === resultKey ? termResults : null;
+  const configuredTrack = data?.class.teaching_track;
+  const availableTracks = currentResults?.tracks || [];
+  const effectiveTrack = availableTracks.includes("standard") ? "standard" :
+    configuredTrack ? (availableTracks.includes(configuredTrack) ? configuredTrack : null) :
+    availableTracks.length === 1 ? availableTracks[0] :
+    resultTrack && availableTracks.includes(resultTrack) ? resultTrack : null;
+  const resultsReady = resultsMode === "auto" && wantsResults && !!currentResults && !currentResults.error && !!effectiveTrack;
+  const resultValues: Record<string, RosterResult> = resultsReady && effectiveTrack ? currentResults?.values[effectiveTrack] || {} : {};
+  const blockResultsPrint = wantsResults && resultsMode === "auto" && !resultsReady;
+  const resultsLoading = wantsResults && resultsMode === "auto" && !!resultKey && !currentResults;
+
+  useEffect(() => {
+    setResultPeriodId(""); setResultTrack(""); setTermResults({ key: "", tracks: [], values: {}, error: "" });
+  }, [resultScope]);
+
+  useEffect(() => {
+    if (!wantsResults || !classId || !resultYear) return;
+    const controller = new AbortController();
+    let disposed = false;
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    const query = new URLSearchParams({ class_id: classId, academic_year: resultYear });
+    const request = (path: string) => fetch(path + "?" + query, { cache: "no-store", signal: controller.signal })
+      .then(async response => { const body = await response.json(); if (!response.ok || !body.ok) throw new Error("Périodes indisponibles."); return body; });
+    void Promise.allSettled([
+      request("/api/admin/institution/grading-periods"),
+      primaryList ? request("/api/admin/institution/primary-evaluation-events") : Promise.resolve({ events: [] }),
+    ]).then(([periods, events]) => {
+        if (controller.signal.aborted) return;
+        const items: RosterResultPeriod[] = (periods.status === "fulfilled" && Array.isArray(periods.value.items) ? periods.value.items : []).filter(
+          (item: RosterResultPeriod) => item.is_active !== false && item.id && item.start_date && item.end_date);
+        if (events.status === "fulfilled" && Array.isArray(events.value.events)) {
+          for (const event of events.value.events) {
+            if (event.printBulletin !== true || !event.code || !event.date || !event.label) continue;
+            items.push({ id: "MCPE:" + event.code, code: event.code, label: event.label,
+              start_date: event.date, end_date: event.date, primary_event_code: event.code });
+          }
+        }
+        const failed = periods.status === "rejected" || events.status === "rejected";
+        setResultPeriods({ key: resultScope, items, error: failed && !items.length ? "Périodes indisponibles." : "" });
+      }).catch(() => { if (!disposed) setResultPeriods({ key: resultScope, items: [], error: "Périodes indisponibles." }); })
+      .finally(() => window.clearTimeout(timeout));
+    return () => { disposed = true; controller.abort(); window.clearTimeout(timeout); };
+  }, [classId, resultYear, resultScope, wantsResults, primaryList]);
+
+  useEffect(() => {
+    if (resultsMode !== "auto" || !wantsResults || !selectedResultPeriod || !resultKey) return;
+    const controller = new AbortController();
+    let disposed = false;
+    const timeout = window.setTimeout(() => controller.abort(), 45000);
+    setTermResults({ key: "", tracks: [], values: {}, error: "" });
+    const query = new URLSearchParams({ class_id: classId, academic_year: resultYear,
+      from: selectedResultPeriod.start_date, to: selectedResultPeriod.end_date,
+      export_light: "1", skip_qr_png: "1" });
+    if (selectedResultPeriod.primary_event_code) query.set("primary_event_code", selectedResultPeriod.primary_event_code);
+    else {
+      query.set("grading_period_id", selectedResultPeriod.id);
+      query.set("period_id", selectedResultPeriod.id);
+      if (selectedResultPeriod.code) query.set("period_code", selectedResultPeriod.code);
+    }
+    void fetch("/api/admin/grades/bulletin?" + query, { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        const body = await response.json();
+        if (!response.ok || !body.ok) throw new Error("Résultats indisponibles pour cette période.");
+        const values: RosterResultState["values"] = {};
+        let tracks: ResultTrack[] = [];
+        if (body.specialized) {
+          const documents = Array.isArray(body.specialized.documents) ? body.specialized.documents : [];
+          tracks = (["french", "arabic"] as const).filter(track =>
+            documents.some((row: any) => row.document?.[track]) || body.specialized.programs?.includes(track));
+          if (!tracks.length) throw new Error("Aucun cursus disponible.");
+          for (const track of tracks) {
+            const entries: Record<string, RosterResult> = {};
+            for (const row of documents) {
+              const program = row.document?.[track];
+              if (!program || !row.studentId) continue;
+              entries[String(row.studentId)] = {
+                average: finiteResult(program.generalAverage), rank: finiteResult(program.rank),
+                size: finiteResult(program.classSize) ?? undefined, denominator: finiteResult(program.denominator) ?? undefined,
+              };
+            }
+            values[track] = entries;
+          }
+        } else {
+          if (!Array.isArray(body.items)) throw new Error("Résultats indisponibles.");
+          tracks = ["standard"];
+          const entries: Record<string, RosterResult> = {};
+          const sizes = new Map<string, number>();
+          for (const row of body.items) {
+            if (row.ranking_series) sizes.set(row.ranking_series, (sizes.get(row.ranking_series) || 0) + 1);
+          }
+          // The existing bulletin preview ranks the displayed averages rounded to
+          // two decimals. Preserve its ties and the official series cohorts.
+          // The underlying averages are still exclusively provided by the bulletin API.
+          const cohorts = new Map<string | null, Array<{ id: string; average: number }>>();
+          for (const row of body.items) {
+            if (!row.student_id) continue;
+            const id = String(row.student_id);
+            const nc = row.admin_forced_nc === true || row.general_avg_status === "admin_nc";
+            const raw = nc ? null : finiteResult(row.general_avg_before_admin_nc ?? row.general_avg);
+            const average = raw === null ? null : Math.round(raw * 100) / 100;
+            entries[id] = { average, rank: null, size: row.ranking_series ? sizes.get(row.ranking_series) : undefined };
+            if (average !== null) {
+              const key = row.ranking_series ?? null;
+              const group = cohorts.get(key) || [];
+              group.push({ id, average }); cohorts.set(key, group);
+            }
+          }
+          for (const group of cohorts.values()) {
+            group.sort((a, b) => b.average - a.average);
+            let previous: number | null = null;
+            let rank = 0;
+            group.forEach((row, index) => {
+              if (row.average !== previous) { rank = index + 1; previous = row.average; }
+              entries[row.id].rank = rank;
+            });
+          }
+          values.standard = entries;
+        }
+        if (!disposed) setTermResults({ key: resultKey, tracks, values, error: "" });
+      }).catch(error => {
+        if (!disposed) setTermResults({ key: resultKey, tracks: [], values: {},
+          error: controller.signal.aborted ? "Le chargement des résultats a expiré." : error?.message || "Résultats indisponibles." });
+      }).finally(() => window.clearTimeout(timeout));
+    return () => { disposed = true; controller.abort(); window.clearTimeout(timeout); };
+  }, [resultsMode, wantsResults, selectedResultPeriod, resultKey, classId, resultYear]);
+
+  const resultControls = wantsResults ? (
+    <div className="mt-3 grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+      <label className="flex flex-col gap-1 font-medium">Période
+        <select value={resultPeriodId} onChange={e => { setTermResults({ key: "", tracks: [], values: {}, error: "" }); setResultPeriodId(e.target.value); setResultTrack(""); }}
+          className="rounded-lg border bg-white px-3 py-2">
+          <option value="">Choisir le trimestre / la période</option>
+          {periodChoices.map(period => <option key={period.id} value={period.id}>{period.label || period.short_label || period.code || period.id}</option>)}
+        </select>
+      </label>
+      <div className="flex flex-wrap gap-4">
+        <label className="flex items-center gap-2"><input type="radio" name="results-mode" checked={resultsMode === "blank"} onChange={() => setResultsMode("blank")} />Liste vierge</label>
+        <label className="flex items-center gap-2"><input type="radio" name="results-mode" checked={resultsMode === "auto"} onChange={() => { setTermResults({ key: "", tracks: [], values: {}, error: "" }); setResultsMode("auto"); }} />Liste préremplie</label>
+      </div>
+      {resultPeriods.key === resultScope && resultPeriods.error && <p role="alert" className="text-xs text-red-700">{resultPeriods.error}</p>}
+      {resultsMode === "auto" && !resultPeriodId && <p className="text-xs text-slate-600">Choisissez une période pour charger les résultats.</p>}
+      {resultsLoading && <p role="status" className="text-xs text-slate-600">Chargement des résultats…</p>}
+      {resultsMode === "auto" && currentResults?.error && <p role="alert" className="text-xs text-red-700">{currentResults.error} Choisissez la liste vierge pour imprimer sans résultats.</p>}
+      {resultsMode === "auto" && configuredTrack && currentResults && !currentResults.error && !effectiveTrack && <p role="alert" className="text-xs text-red-700">Le cursus de cette classe ne dispose pas de résultats pour cette période.</p>}
+      {resultsMode === "auto" && !configuredTrack && availableTracks.length > 1 && <label className="flex flex-col gap-1">Cursus
+        <select value={resultTrack} onChange={e => setResultTrack(e.target.value as ResultTrack | "")} className="rounded-lg border bg-white px-3 py-2">
+          <option value="">Choisir le cursus</option>
+          {availableTracks.map(track => <option key={track} value={track}>{track === "arabic" ? "Arabe" : "Français"}</option>)}
+        </select>
+      </label>}
+      {resultsReady && !Object.values(resultValues).some(value => value.average !== null || value.rank !== null) && <p role="status" className="text-xs text-slate-600">Aucun résultat disponible. Les cellules restent vides.</p>}
+    </div>
+  ) : null;
   const unified = !primaryList && !arabicList;
   const classicSettings = noteCount === 4 && showMatricule && showAffect && showBirth && showSex && showRepeater && !showAverage && !showRank && printOrientation === "portrait";
   const customized = unified && !classicSettings;
@@ -603,7 +779,7 @@ export default function ClassListPrintPage() {
 
   function resetPrintSettings() {
     setNoteCount(4); setShowMatricule(true); setShowAffect(true); setShowBirth(true);
-    setShowSex(true); setShowRepeater(true); setShowAverage(false); setShowRank(false);
+    setShowSex(true); setShowRepeater(true); setShowAverage(false); setShowRank(false); setResultsMode("blank"); setResultPeriodId("");
     setPrintOrientation("portrait");
   }
 
@@ -637,7 +813,7 @@ export default function ClassListPrintPage() {
       const index = n + 1;
       return { id: String(index), name: `Note ${index}`, shortName: customized ? `N${index}` : `Note ${index}`, denominator: null };
     });
-  const printedColumnCount = (unified ? 2 + Number(showMatricule) + Number(showAffect) + Number(showBirth) + Number(showSex) + Number(showRepeater) + Number(showAverage) + Number(showRank) : 7) + noteColumns.length;
+  const printedColumnCount = (unified ? 2 + Number(showMatricule) + Number(showAffect) + Number(showBirth) + Number(showSex) + Number(showRepeater) : 7) + noteColumns.length + Number(showAverage) + Number(showRank);
   const availableWidth = landscape ? 285 : 198;
   const fixedWidth = 7 + Number(showMatricule) * 22 + Number(showAffect) * 10 + Number(showBirth) * 23 + Number(showSex) * 10 + Number(showRepeater) * 10 + noteCount * (landscape ? 16 : 11) + Number(showAverage) * (landscape ? 18 : 14) + Number(showRank) * (landscape ? 14 : 10);
   const widthScale = Math.min(1, availableWidth * 0.65 / fixedWidth);
@@ -957,9 +1133,10 @@ export default function ClassListPrintPage() {
 
   useEffect(() => {
     setPdfLink(null);
-  }, [classId, data, editable, documentType, noteCount, showAverage, showRank, showMatricule, showAffect, showBirth, showSex, showRepeater, printOrientation, educatorName, customEducatorName]);
+  }, [classId, data, editable, documentType, noteCount, showAverage, showRank, showMatricule, showAffect, showBirth, showSex, showRepeater, printOrientation, educatorName, customEducatorName, resultsMode, resultPeriodId, resultTrack, termResults]);
 
   function printPdf() {
+    if (blockResultsPrint) return;
     setPdfError("");
     try {
       // Keep the native print call in the original user gesture (mobile browsers).
@@ -971,7 +1148,7 @@ export default function ClassListPrintPage() {
   }
 
   async function downloadPdf() {
-    if (!data || pdfBusy) return;
+    if (!data || pdfBusy || blockResultsPrint) return;
     setPdfError("");
     setPdfBusy(true);
     setPdfLink(null);
@@ -1005,7 +1182,7 @@ export default function ClassListPrintPage() {
         } catch { /* Keep export usable even if the remote logo blocks canvas access. */ }
       }
       const { downloadClassListBlob } = await import("@/lib/class-list-download");
-      const blob = await downloadClassListBlob({ school: data.institution.name, classLabel: arabicClassLabel,
+      const blob = await downloadClassListBlob({ school: data.institution.name, classLabel: arabicClassLabel + (wantsResults && resultPeriodLabel ? " — " + resultPeriodLabel : ""),
         year: academicYearLabel, staff, columns, rows, landscape, logo, provisional: unified && documentType === "provisional" });
       const name = (unified && documentType === "provisional" ? "liste-provisoire-" : "liste-classe-") + String(data.class.label || "classe").replace(/[^a-zA-Z0-9_-]+/g, "-") + ".pdf";
       const url = URL.createObjectURL(blob);
@@ -1031,6 +1208,8 @@ export default function ClassListPrintPage() {
         .primary-class-list .roster-table .col-date { width: 10%; }
         .primary-class-list .roster-table .col-sex, .primary-class-list .roster-table .col-red { width: 3%; }
         .primary-class-list .roster-table .col-note { width: auto; }
+        .primary-class-list .roster-table .col-average, .primary-class-list .roster-table .col-rank { width: 6%; text-align: center; }
+        .arabic-class-list .roster-table .col-average, .arabic-class-list .roster-table .col-rank { width: 6%; text-align: center; }
         .subject-denominator { display: block; font-size: 8px; font-weight: normal; }
         .primary-subject-legend { font-size: 9px; line-height: 1.4; margin-top: 2mm; }
         /* A4 paysage uniquement pour les listes des classes du primaire.
@@ -1305,7 +1484,7 @@ export default function ClassListPrintPage() {
           <div className="text-sm text-slate-600">
             Vérifiez l’éducateur et les informations d’identité utiles, puis
             exportez en PDF. {primaryList ? "Les colonnes portent les matières de la classe pour la saisie des notes sur papier."
-              : "Les colonnes de notes, moyenne et rang restent volontairement vides pour la saisie manuelle."}
+              : "Les notes restent vierges ; les résultats peuvent être préremplis ou complétés sur papier."}
           </div>
         </div>
 
@@ -1400,12 +1579,12 @@ export default function ClassListPrintPage() {
           {!unified && <button
             type="button"
             onClick={printPdf}
-            disabled={loading || !!error || !data}
+            disabled={loading || !!error || !data || blockResultsPrint}
             className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             Exporter PDF
           </button>}
-          {!unified && !arabicList && <button type="button" onClick={() => void downloadPdf()} disabled={loading || !!error || !data || pdfBusy}
+          {!unified && !arabicList && <button type="button" onClick={() => void downloadPdf()} disabled={loading || !!error || !data || pdfBusy || blockResultsPrint}
             className="rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
             {pdfBusy ? "Création du PDF…" : "Télécharger PDF"}
           </button>}
@@ -1417,6 +1596,16 @@ export default function ClassListPrintPage() {
         {pdfLink && <a href={pdfLink.url} download={pdfLink.name} className="font-semibold text-blue-700 underline">PDF prêt — télécharger à nouveau</a>}
       </div>}
 
+      {data && !unified && (
+        <section className="screen-toolbar mx-auto mb-4 max-w-6xl rounded-2xl border bg-white p-4 shadow-sm">
+          <div className="font-semibold text-slate-900">Résultats</div>
+          <div className="mt-2 flex flex-wrap gap-5 text-sm">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={showAverage} onChange={e => setShowAverage(e.target.checked)} /> Moyenne</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={showRank} onChange={e => setShowRank(e.target.checked)} /> Rang</label>
+          </div>
+          {resultControls}
+        </section>
+      )}
       {data && unified ? (
         <section className="screen-toolbar mx-auto mb-4 max-w-6xl rounded-2xl border bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1459,6 +1648,7 @@ export default function ClassListPrintPage() {
               <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={showAverage} onChange={e => setShowAverage(e.target.checked)} /> Moyenne</label>
               <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={showRank} onChange={e => setShowRank(e.target.checked)} /> Rang</label>
             </div>
+            {resultControls}
           </fieldset>
           <fieldset className="mt-3 rounded-xl border border-slate-200 p-3">
             <legend className="px-1 text-sm font-semibold">Format d’impression</legend>
@@ -1467,10 +1657,10 @@ export default function ClassListPrintPage() {
               <label className="flex items-center gap-2"><input type="radio" name="paper-orientation" checked={printOrientation === "landscape"} onChange={() => setPrintOrientation("landscape")} />Paysage</label>
             </div>
           </fieldset>
-          <p className="mt-3 text-xs text-slate-600">Les notes, moyenne et rang restent à compléter à la main. Les noms et le numéro d’ordre restent toujours visibles. Les préférences sont mémorisées sur cet appareil pour cet établissement. Le recto verso se choisit dans les réglages de l’imprimante.</p>
+          <p className="mt-3 text-xs text-slate-600">Les colonnes de notes restent à compléter à la main. Les noms et le numéro d’ordre restent toujours visibles. Les préférences sont mémorisées sur cet appareil pour cet établissement. Le recto verso se choisit dans les réglages de l’imprimante.</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={printPdf} disabled={loading || !!error || pdfBusy} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">Imprimer la liste</button>
-            <button type="button" onClick={() => void downloadPdf()} disabled={loading || !!error || pdfBusy} className="rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{pdfBusy ? "Création du PDF…" : "Télécharger le PDF"}</button>
+            <button type="button" onClick={printPdf} disabled={loading || !!error || pdfBusy || blockResultsPrint} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">Imprimer la liste</button>
+            <button type="button" onClick={() => void downloadPdf()} disabled={loading || !!error || pdfBusy || blockResultsPrint} className="rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{pdfBusy ? "Création du PDF…" : "Télécharger le PDF"}</button>
           </div>
         </section>
       ) : null}
@@ -2035,7 +2225,7 @@ export default function ClassListPrintPage() {
               <div className="class-list-title-block">
                 <div className="list-title">
                   {arabicList ? "قائمة التلاميذ (Liste de classe) — " : unified && documentType === "provisional" ? "LISTE PROVISOIRE " : "LISTE DE CLASSE "}
-                  {arabicClassLabel}
+                  {arabicClassLabel}{wantsResults && resultPeriodLabel ? " — " + resultPeriodLabel : ""}
                 </div>
               </div>
 
@@ -2098,7 +2288,7 @@ export default function ClassListPrintPage() {
                   {(!unified || showSex) && <th className="col-sex">{arabicList ? "الجنس" : "Sexe"}</th>}
                   {(!unified || showRepeater) && <th className="col-red">{arabicList ? "إعادة" : "Red"}</th>}
                   {noteColumns.map(subject => <th key={subject.id} className="col-note"
-                    title={subject.name} style={primaryList ? { width: `${42 / Math.max(noteColumns.length, 1)}%` } : undefined}>
+                    title={subject.name} style={primaryList ? { width: `${(42 - 6 * (Number(showAverage) + Number(showRank))) / Math.max(noteColumns.length, 1)}%` } : undefined}>
                     {arabicList && primaryList ? (
                       <span className="arabic-subject-heading" dir="rtl" lang="ar"
                         title={arabicClassListSubject(subject.name, subject.shortName).legend}>
@@ -2107,8 +2297,8 @@ export default function ClassListPrintPage() {
                     ) : <span>{arabicList ? `علامة ${subject.shortName.replace(/[^0-9]/g, "") || subject.shortName}` : subject.shortName}</span>}
                     {primaryList && subject.denominator !== null && <small className="subject-denominator">/{subject.denominator}</small>}
                   </th>)}
-                  {customized && showAverage && <th className="col-average">MOY.</th>}
-                  {customized && showRank && <th className="col-rank">RANG</th>}
+                  {showAverage && <th className="col-average">MOY.</th>}
+                  {showRank && <th className="col-rank">RANG</th>}
                 </tr>
               </thead>
               <tbody>
@@ -2150,8 +2340,8 @@ export default function ClassListPrintPage() {
                       {(!unified || showSex) && <td className="col-sex">{sexShort(student.gender)}</td>}
                       {(!unified || showRepeater) && <td className="col-red">{student.is_repeater ? "R" : ""}</td>}
                       {noteColumns.map(subject => <td key={subject.id} className="col-note"></td>)}
-                      {customized && showAverage && <td className="col-average" />}
-                      {customized && showRank && <td className="col-rank" />}
+                      {showAverage && <td className="col-average">{formatRosterAverage(resultValues[student.id])}</td>}
+                      {showRank && <td className="col-rank">{formatRosterRank(resultValues[student.id])}</td>}
                     </tr>
                   ))
                 )}
