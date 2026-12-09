@@ -2827,6 +2827,7 @@ function BulletinsPageContent() {
   const [directionStamps, setDirectionStamps] = useState<DirectionStampImages>({});
   const [directionStampAvailable, setDirectionStampAvailable] = useState(false);
   const [directionStampToggling, setDirectionStampToggling] = useState(false);
+  const [directionStampError, setDirectionStampError] = useState<string | null>(null);
 
   async function refreshDirectionStamps(signal?: AbortSignal) {
     const response = await fetch("/api/admin/institution/bulletin-direction-stamp", {
@@ -2839,6 +2840,7 @@ function BulletinsPageContent() {
     setDirectionStampEnabled(data.enabled === true);
     setDirectionStampAvailable(Object.values(data.available || {}).some(Boolean));
     setDirectionStamps(data.enabled === true ? data.stamps || {} : {});
+    setDirectionStampError(null);
   }
 
   useEffect(() => {
@@ -2848,6 +2850,7 @@ function BulletinsPageContent() {
         setDirectionStampEnabled(false);
         setDirectionStamps({});
         setDirectionStampAvailable(false);
+        setDirectionStampError("Impossible de vérifier le cachet de direction. Rechargez avant impression.");
       }
     });
     return () => controller.abort();
@@ -3145,14 +3148,19 @@ function BulletinsPageContent() {
     try {
       setBulletinLoading(true);
       setConductSummary(null);
+      if (isOnline) {
+        await refreshDirectionStamps().catch(() => {
+          setDirectionStampError("Impossible de vérifier le cachet de direction. Rechargez avant impression.");
+        });
+      }
 
       const selectedPeriod = periods.find((p) => p.id === selectedPeriodId);
 
       const params = new URLSearchParams();
       params.set("class_id", selectedClassId);
       const selectedEvent = usesPrimaryEventBulletins ? primaryBulletinEvents.find(event => event.code === selectedPrimaryEventCode) : null;
-      params.set("from", selectedEvent?.date || dateFrom);
-      params.set("to", selectedEvent?.date || dateTo);
+      params.set("from", selectedEvent?.date || selectedPeriod?.start_date || dateFrom);
+      params.set("to", selectedEvent?.date || selectedPeriod?.end_date || dateTo);
       if (selectedEvent) params.set("primary_event_code", selectedEvent.code);
 
       /*
@@ -3683,8 +3691,8 @@ function BulletinsPageContent() {
         const selectedPeriod = periods.find((p) => p.id === selectedPeriodId);
         const params = new URLSearchParams({
           class_id: selectedClassId,
-          from: dateFrom,
-          to: dateTo,
+          from: selectedPeriod?.start_date || dateFrom,
+          to: selectedPeriod?.end_date || dateTo,
         });
         const year = selectedAcademicYear || selectedPeriod?.academic_year;
         if (year) params.set("academic_year", year);
@@ -4355,6 +4363,7 @@ function BulletinsPageContent() {
           </div>
 
           {errorMsg ? <div role="alert" className="mb-3 rounded bg-amber-50 p-3 text-sm text-amber-900 print:hidden">{errorMsg}</div> : null}
+          {directionStampError && <div role="alert" className="mb-3 rounded bg-amber-50 p-3 text-sm text-amber-900 print:hidden">{directionStampError}</div>}
 
           <div className="preview-pages flex flex-col gap-6 pb-6">
             {items.map((it, idx) => (
@@ -4576,6 +4585,7 @@ function BulletinsPageContent() {
               <Input
                 type="date"
                 value={dateFrom}
+                readOnly={Boolean(selectedPeriodId)}
                 onChange={(e) => setDateFrom(e.target.value)}
               />
             </div>}
@@ -4587,6 +4597,7 @@ function BulletinsPageContent() {
               <Input
                 type="date"
                 value={dateTo}
+                readOnly={Boolean(selectedPeriodId)}
                 onChange={(e) => setDateTo(e.target.value)}
               />
             </div>}
