@@ -1,3 +1,5 @@
+import { gradeEntryClosed, type GradeEntryState } from "@/lib/grade-entry-state";
+import { withGradeEntryState } from "@/lib/server/grade-entry-controls";
 import { teacherHasGradeAssignment } from "@/lib/server/teacher-grade-assignments";
 import { primaryScaleTitle, primaryStorageScale, withPrimaryDisplayScale } from "@/lib/grades/primary-storage-scale";
 import { createHash } from "node:crypto";
@@ -77,6 +79,7 @@ type GradePeriodRow = {
   academic_year: string;
   start_date: string | null;
   end_date: string | null;
+  entry_state?: GradeEntryState;
   is_active: boolean | null;
   order_index: number | null;
 };
@@ -188,8 +191,7 @@ function serverTodayIsoDate(): string {
 }
 
 function isGradePeriodClosed(period: GradePeriodRow | null): boolean {
-  if (!period?.end_date) return false;
-  return serverTodayIsoDate() > period.end_date;
+  return gradeEntryClosed(period, serverTodayIsoDate());
 }
 
 function closedPeriodResponse(period: GradePeriodRow) {
@@ -330,7 +332,7 @@ async function getGradePeriodById(
     return null;
   }
 
-  return (data as unknown as GradePeriodRow | null) ?? null;
+  return withGradeEntryState(srv, (data as unknown as GradePeriodRow | null) ?? null);
 }
 
 async function autoDetectGradePeriodId(

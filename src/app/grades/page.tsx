@@ -1,4 +1,6 @@
 "use client";
+import { gradeEntryClosed, type GradeEntryState } from "@/lib/grade-entry-state";
+
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -207,6 +209,7 @@ type GradePeriod = {
   short_label: string | null;
   start_date: string;
   end_date: string;
+  entry_state?: GradeEntryState;
   coeff?: number | null;
   is_active?: boolean | null;
 };
@@ -567,8 +570,7 @@ export default function TeacherNotesPage() {
   }
 
   function isPeriodClosed(period: GradePeriod | null) {
-    if (!period?.end_date) return false;
-    return todayIsoDate() > period.end_date;
+    return gradeEntryClosed(period, todayIsoDate());
   }
 
   const selectedPeriodClosed = useMemo(
@@ -2621,7 +2623,7 @@ export default function TeacherNotesPage() {
             className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
             aria-live="polite"
           >
-            Cette période est clôturée depuis le <strong>{formatDateFr(selectedPeriod.end_date)}</strong>. La saisie des notes et des bonus est désactivée côté enseignant.
+            La saisie des notes et des bonus est fermée pour cette période.
           </div>
         )}
 

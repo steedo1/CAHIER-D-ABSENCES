@@ -1,5 +1,7 @@
 // src/app/grades/class-device/page.tsx
 "use client";
+import { gradeEntryClosed, type GradeEntryState } from "@/lib/grade-entry-state";
+
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -183,6 +185,7 @@ type GradePeriod = {
   short_label: string | null;
   start_date: string;
   end_date: string;
+  entry_state?: GradeEntryState;
   coeff?: number | null;
   is_active?: boolean | null;
 };
@@ -578,8 +581,7 @@ export default function ClassDeviceNotesPage() {
   }
 
   function isPeriodClosed(period: GradePeriod | null) {
-    if (!period?.end_date) return false;
-    return todayIsoDate() > period.end_date;
+    return gradeEntryClosed(period, todayIsoDate());
   }
 
   const selectedPeriodClosed = useMemo(
