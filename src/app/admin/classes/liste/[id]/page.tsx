@@ -694,12 +694,31 @@ export default function ClassListPrintPage() {
           for (const row of body.items) {
             if (row.ranking_series) sizes.set(row.ranking_series, (sizes.get(row.ranking_series) || 0) + 1);
           }
+          // The existing bulletin preview ranks the displayed averages rounded to
+          // two decimals. Preserve its ties and the official series cohorts.
+          // The underlying averages are still exclusively provided by the bulletin API.
+          const cohorts = new Map<string | null, Array<{ id: string; average: number }>>();
           for (const row of body.items) {
             if (!row.student_id) continue;
+            const id = String(row.student_id);
             const nc = row.admin_forced_nc === true || row.general_avg_status === "admin_nc";
-            const average = nc ? null : finiteResult(row.general_avg);
-            entries[String(row.student_id)] = { average, rank: average === null ? null : finiteResult(row.rank),
-              size: row.ranking_series ? sizes.get(row.ranking_series) : undefined };
+            const raw = nc ? null : finiteResult(row.general_avg_before_admin_nc ?? row.general_avg);
+            const average = raw === null ? null : Math.round(raw * 100) / 100;
+            entries[id] = { average, rank: null, size: row.ranking_series ? sizes.get(row.ranking_series) : undefined };
+            if (average !== null) {
+              const key = row.ranking_series ?? null;
+              const group = cohorts.get(key) || [];
+              group.push({ id, average }); cohorts.set(key, group);
+            }
+          }
+          for (const group of cohorts.values()) {
+            group.sort((a, b) => b.average - a.average);
+            let previous: number | null = null;
+            let rank = 0;
+            group.forEach((row, index) => {
+              if (row.average !== previous) { rank = index + 1; previous = row.average; }
+              entries[row.id].rank = rank;
+            });
           }
           values.standard = entries;
         }
