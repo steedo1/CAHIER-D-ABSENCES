@@ -2,6 +2,7 @@
 "use client";
 
 import { frenchComponentContribution } from "@/lib/grades/french-component-points";
+import type { DirectionStampImages } from "@/lib/bulletin-direction-stamp";
 
 import React, {
   useEffect,
@@ -1240,6 +1241,7 @@ type StudentBulletinCardProps = {
   conductRubricMax?: ConductRubricMax;
   conductTotalMax?: number;
   signaturesEnabled?: boolean | null;
+  directionStampPng?: string | null;
 
   // ✅ pour calculer le "fit-to-page" malgré le zoom d’aperçu
   previewZoomForMeasure: number;
@@ -1263,6 +1265,7 @@ function StudentBulletinCard({
   conductRubricMax,
   conductTotalMax,
   signaturesEnabled,
+  directionStampPng,
   previewZoomForMeasure,
 }: StudentBulletinCardProps) {
   const signaturesActive = !!signaturesEnabled;
@@ -2502,7 +2505,9 @@ function StudentBulletinCard({
 
           <div className="bdr visa-card head-visa-card flex min-h-[150px] flex-1 flex-col justify-between p-1">
             <div className="font-semibold text-[9px]">{headVisaLabel}</div>
-            <div className="flex-1" />
+            <div className="flex-1 flex items-center justify-center py-1">
+              {directionStampPng && <img src={directionStampPng} alt="Cachet et signature de la direction" className="max-h-[98px] max-w-[96%] object-contain" />}
+            </div>
             {institution?.institution_head_name && (
               <div className="pb-1 text-center text-[9px]">
                 {institution.institution_head_name}
@@ -2538,6 +2543,21 @@ export default function BulletinsPage() {
 
   const [signaturesEnabled, setSignaturesEnabled] = useState<boolean | null>(null);
   const [signaturesToggling, setSignaturesToggling] = useState(false);
+  const [directionStamps, setDirectionStamps] = useState<DirectionStampImages>({});
+  const [directionStampError, setDirectionStampError] = useState<string | null>(null);
+
+  async function refreshDirectionStamps() {
+    try {
+      const response = await fetch("/api/admin/institution/bulletin-direction-stamp", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok || data.ok !== true) throw new Error("Cachet de direction indisponible");
+      setDirectionStamps(data.enabled === true ? data.stamps || {} : {});
+      setDirectionStampError(null);
+    } catch {
+      setDirectionStamps({});
+      setDirectionStampError("Impossible de vérifier le cachet de direction. Rechargez avant impression.");
+    }
+  }
 
   const [selectedClassId, setSelectedClassId] = useState<string>("");
 
@@ -2730,14 +2750,15 @@ export default function BulletinsPage() {
     try {
       setBulletinLoading(true);
       setConductSummary(null);
+      await refreshDirectionStamps();
 
       const selectedPeriod = periods.find((p) => p.id === selectedPeriodId);
 
       const params = new URLSearchParams();
       params.set("class_id", selectedClassId);
       const selectedEvent = !usesPrimaryEventBulletins ? null : primaryBulletinEvents.find(event => event.code === selectedPrimaryEventCode);
-      params.set("from", selectedEvent?.date || dateFrom);
-      params.set("to", selectedEvent?.date || dateTo);
+      params.set("from", selectedEvent?.date || selectedPeriod?.start_date || dateFrom);
+      params.set("to", selectedEvent?.date || selectedPeriod?.end_date || dateTo);
       if (usesPrimaryEventBulletins && selectedEvent) params.set("primary_event_code", selectedEvent.code);
 
       /*
@@ -3086,7 +3107,7 @@ export default function BulletinsPage() {
   };
 
   if (bulletinRaw?.specialized) {
-    return <SpecializedBulletinPanel data={bulletinRaw.specialized} onBack={() => setBulletinRaw(null)}
+    return <SpecializedBulletinPanel data={bulletinRaw.specialized} directionStamps={directionStamps} onBack={() => setBulletinRaw(null)}
       onPrint={handlePrint} printPreparing={printPreparing} error={errorMsg} />;
   }
 
@@ -3644,6 +3665,7 @@ export default function BulletinsPage() {
 
           <div className="preview-pages flex flex-col gap-6 pb-6">
             {errorMsg ? <div role="alert" className="rounded bg-amber-50 p-3 text-sm text-amber-900 print:hidden">{errorMsg}</div> : null}
+            {directionStampError && <div role="alert" className="rounded bg-amber-50 p-3 text-sm text-amber-900 print:hidden">{directionStampError}</div>}
             {items.map((it, idx) => (
               <StudentBulletinCard
                 key={it.student_id}
@@ -3664,6 +3686,7 @@ export default function BulletinsPage() {
                 conductRubricMax={conductRubricMax}
                 conductTotalMax={conductTotalMax}
                 signaturesEnabled={signaturesEnabled}
+                directionStampPng={directionStamps.general || null}
                 previewZoomForMeasure={previewZoom}
               />
             ))}
@@ -3846,6 +3869,7 @@ export default function BulletinsPage() {
               <Input
                 type="date"
                 value={dateFrom}
+                readOnly={Boolean(selectedPeriodId)}
                 onChange={(e) => setDateFrom(e.target.value)}
               />
             </div>}
@@ -3857,6 +3881,7 @@ export default function BulletinsPage() {
               <Input
                 type="date"
                 value={dateTo}
+                readOnly={Boolean(selectedPeriodId)}
                 onChange={(e) => setDateTo(e.target.value)}
               />
             </div>}
