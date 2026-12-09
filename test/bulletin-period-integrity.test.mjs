@@ -25,3 +25,16 @@ test("responsible educator is loaded independently of CSCA policy", () => {
   assert.ok(route.includes("const conductResponsible = await loadConductResponsible"));
   assert.ok(route.includes("conduct_teacher_name: conductResponsible?.name ?? null"));
 });
+
+test("both bulletin entry points use official dates and retain media indicators", () => {
+  for (const page of ["admin/bulletins", "admin/notes/bulletins"]) {
+    const source = readFileSync(new URL("../src/app/" + page + "/page.tsx", import.meta.url), "utf8");
+    assert.ok(source.includes('selectedEvent?.date || selectedPeriod?.start_date || dateFrom'));
+    assert.ok(source.includes('selectedEvent?.date || selectedPeriod?.end_date || dateTo'));
+    assert.ok(source.includes('readOnly={Boolean(selectedPeriodId)}'));
+    assert.ok(source.includes('directionStampPng={directionStamps.general || null}'));
+    assert.ok(source.includes('alt="Cachet et signature de la direction"'));
+    assert.ok(source.includes('Photo indisponible'));
+    assert.ok(source.includes('onError={() => setFailedPhotoUrl(photoUrl)}'));
+  }
+});
