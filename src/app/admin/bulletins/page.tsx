@@ -1579,6 +1579,9 @@ function StudentBulletinCard({
   const assignedLabel = formatYesNo(item.is_assigned ?? item.is_affecte ?? null);
 
   const photoUrl = item.photo_url || (item as any).student_photo_url || null;
+  const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
+  const photoFailed = Boolean(photoUrl && failedPhotoUrl === photoUrl);
+  useEffect(() => { setFailedPhotoUrl(null); }, [photoUrl, item]);
 
   // L'enseignement français franco-arabe doit afficher la valeur officielle
   // déjà calculée par le moteur historique, sans en fabriquer une depuis l'arabe.
@@ -2367,11 +2370,15 @@ function StudentBulletinCard({
           </div>
 
           <div className="bdr student-photo-box flex h-[96px] w-[86px] items-center justify-center overflow-hidden">
-            {photoUrl ? (
+            {photoFailed ? (
+              <div role="alert" className="px-1 text-center text-[9px] text-amber-800">Photo indisponible</div>
+            ) : photoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={photoUrl}
                 alt="Photo élève"
+                loading="eager"
+                onError={() => setFailedPhotoUrl(photoUrl)}
                 className="h-full w-full object-cover"
               />
             ) : (
