@@ -43,14 +43,35 @@ class Query {
   update(value) { this.op = "update"; this.value = value; return this; }
   delete() { this.op = "delete"; return this; }
   or(expression) {
-    const clauses = expression.split(",").map(term => term.split("."));
-    this.filters.push(row => clauses.some(([key, op, ...value]) => op === "ilike"
-      ? String(row[key] || "").toLocaleLowerCase("fr").includes(value.join(".").replaceAll("%", "").toLocaleLowerCase("fr"))
-      : op === "is" ? value.join(".") === "null" && row[key] == null
-      : op === "eq" ? String(row[key]) === value.join(".")
-      : op === "gt" ? row[key] > value.join(".")
-      : op === "gte" ? row[key] >= value.join(".")
-      : op === "lte" && row[key] <= value.join(".")));
+    // Split only at the current nesting level, as PostgREST does.
+    const split = value => {
+      const parts = []; let depth = 0, start = 0;
+      for (let index = 0; index < value.length; index++) {
+        const char = value[index];
+        if (char === "(") depth++;
+        else if (char === ")") depth--;
+        else if (char === "," && depth === 0) {
+          parts.push(value.slice(start, index)); start = index + 1;
+        }
+      }
+      parts.push(value.slice(start));
+      return parts;
+    };
+    const matches = (row, term) => {
+      if (term.startsWith("and(") && term.endsWith(")"))
+        return split(term.slice(4, -1)).every(part => matches(row, part));
+      if (term.startsWith("or(") && term.endsWith(")"))
+        return split(term.slice(3, -1)).some(part => matches(row, part));
+      const [key, op, ...value] = term.split(".");
+      return op === "ilike"
+        ? String(row[key] || "").toLocaleLowerCase("fr").includes(value.join(".").replaceAll("%", "").toLocaleLowerCase("fr"))
+        : op === "is" ? value.join(".") === "null" && row[key] == null
+        : op === "eq" ? String(row[key]) === value.join(".")
+        : op === "gt" ? row[key] > value.join(".")
+        : op === "gte" ? row[key] >= value.join(".")
+        : op === "lte" && row[key] <= value.join(".");
+    };
+    this.filters.push(row => split(expression).some(term => matches(row, term)));
     return this;
   }
   async execute() {
