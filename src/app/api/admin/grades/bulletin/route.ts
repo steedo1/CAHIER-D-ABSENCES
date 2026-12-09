@@ -2270,7 +2270,7 @@ async function loadBulletin(
       if (!r?.ok) return out;
 
       const j: any = await r.json();
-      if (isCSCA && from === dateFrom && to === dateTo) currentConductTeacherName = String(j?.conduct_teacher_name ?? "").trim() || null;
+      if (from === dateFrom && to === dateTo) currentConductTeacherName = String(j?.conduct_teacher_name ?? "").trim() || null;
 
       // tolère plusieurs shapes: {items:[...]}, {data:[...]} ou tableau direct
       const arr: any[] = Array.isArray(j)
@@ -3820,7 +3820,8 @@ async function loadBulletin(
       per_group,
       general_avg,
       discipline_avg: isCSCA ? (currentDisciplineByStudent.get(cs.student_id) ?? null) : null,
-      ...(isCSCA && !exportLight ? { conduct_details: currentConductDetailsByStudent.get(cs.student_id) ?? null, conduct_teacher_name: currentConductTeacherName } : {}),
+      ...(!exportLight ? { conduct_teacher_name: currentConductTeacherName } : {}),
+       ...(isCSCA && !exportLight ? { conduct_details: currentConductDetailsByStudent.get(cs.student_id) ?? null } : {}),
       conduct_avg:
         conductAvgByStudent && conductAvgByStudent.get(cs.student_id) != null
           ? cleanNumber(conductAvgByStudent.get(cs.student_id), 4)
