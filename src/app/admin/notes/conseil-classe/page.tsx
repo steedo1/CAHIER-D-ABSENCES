@@ -1389,6 +1389,11 @@ function LegacyConseilClassePage() {
       const effectivePeriodCode = selectedPeriod?.code || "";
       if (effectiveAcademicYear) params.set("academic_year", effectiveAcademicYear);
       if (effectivePeriodCode) params.set("period_code", effectivePeriodCode);
+      if (selectedPeriod?.id) {
+        params.set("grading_period_id", selectedPeriod.id);
+        params.set("from", selectedPeriod.start_date);
+        params.set("to", selectedPeriod.end_date);
+      }
 
       const [activeIdsForClass, resBulletin, resConduct, resAffectations] = await Promise.all([
         fetchActiveStudentIdsForClass(selectedClassId),
@@ -1497,6 +1502,9 @@ function LegacyConseilClassePage() {
               p.set("class_id", selectedClassId);
               p.set("from", period.start_date);
               p.set("to", period.end_date);
+              p.set("grading_period_id", period.id);
+              if (effectiveAcademicYear) p.set("academic_year", effectiveAcademicYear);
+              if (period.code) p.set("period_code", period.code);
               p.set("published", "true");
               p.set("active_only", "true");
 

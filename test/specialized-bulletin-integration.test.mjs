@@ -607,3 +607,52 @@ test("EPC: moving the French administrative class retains the Arabic bulletin ma
   assert.deepEqual(after.specialized.documents, first.specialized.documents);
   assert.deepEqual(db.tables.grade_published_scores, before);
 });
+
+test("CSCA 3e1 retains published English and late German, excludes foreign-period marks and preserves legacy dates", async () => {
+  const db = setup({ specialized: false, name: "CSCA" });
+  const period = db.tables.grade_periods[0];
+  period.end_date = "2026-12-04";
+  db.tables.classes[0].level = "3e";
+  db.tables.classes[0].label = "3e1";
+  db.tables.subjects[0].name = "Anglais";
+  db.tables.subjects[0].code = "ANGL";
+  db.tables.subjects[1].name = "Allemand";
+  db.tables.subjects[1].code = "ALL";
+  db.tables.institution_subject_coeffs.forEach(row => { row.level = "3e"; row.coeff = 2; });
+  db.tables.institution_subjects.forEach((row, index) => {
+    row.id = index === 0 ? "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" : "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  });
+  db.tables.class_teachers = db.tables.institution_subjects.map(row => ({
+    institution_id: db.legacyId, class_id: classId, subject_id: row.id,
+    teacher_id: db.legacyAdminId, start_date: "2026-08-25", end_date: null,
+  }));
+  const english = db.tables.grade_evaluations[0];
+  const german = db.tables.grade_evaluations[1];
+  english.eval_date = "2026-11-27";
+  german.eval_date = "2026-12-05";
+  const extra = [
+    { ...english, id: "english-legacy", grading_period_id: null, eval_date: "2026-11-27" },
+    { ...english, id: "english-other", grading_period_id: "99999999-9999-4999-8999-999999999999" },
+    { ...english, id: "english-unpublished", is_published: false },
+    { ...english, id: "english-legacy-outside", grading_period_id: null, eval_date: "2026-12-05" },
+  ];
+  db.tables.grade_evaluations.push(...extra);
+  for (const row of db.tables.class_enrollments) {
+    const score = db.tables.grade_published_scores.find(s => s.student_id === row.student_id && s.evaluation_id === english.id);
+    for (const evaluation of extra) db.tables.grade_published_scores.push({
+      ...score, id: evaluation.id + row.student_id, evaluation_id: evaluation.id,
+      score: evaluation.id === "english-legacy" ? score.score : 0,
+    });
+  }
+  const response = await createFixtureRouteLoader(db, db.legacyAdminId)(routePath).GET(
+    new NextRequest(url().url + "&grading_period_id=" + period.id));
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+  const result = await response.json();
+  assert.equal(result.period.to, "2026-12-04");
+  assert.ok(result.subjects.some(row => row.subject_name === "Anglais" && row.coeff_bulletin === 2));
+  const first = result.items.find(row => row.student_id === "student-0");
+  assert.equal(first.per_subject.find(row => row.subject_id === french).avg20, 16);
+  assert.equal(first.per_subject.find(row => row.subject_id === arabic).avg20, 12);
+  assert.equal(first.per_subject.find(row => row.subject_id === french).not_followed, false);
+  assert.equal(db.calls.some(call => call.op !== "read"), false);
+});

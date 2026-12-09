@@ -156,7 +156,7 @@ async function loadInstitutionMeta(
   }
 }
 
-async function loadCSCAConductResponsible(
+async function loadConductResponsible(
   srv: any,
   opts: { institution_id: string; class_id: string; classe: { id: string; level?: string | null; formation_level_code?: string | null; education_type?: string | null } },
 ): Promise<{ id: string | null; name: string | null } | null> {
@@ -952,9 +952,8 @@ export async function GET(req: NextRequest) {
     };
   }
 
-  const cscaConductResponsible = isCSCA
-    ? await loadCSCAConductResponsible(srv, { institution_id, class_id, classe: cls })
-    : null;
+  // Educator assignments are institution-scoped and independent of conduct policy.
+  const conductResponsible = await loadConductResponsible(srv, { institution_id, class_id, classe: cls });
 
   let conductSubjectPolicies: ConductSubjectPolicy[] = [];
   if (conductPolicy.mode === "conduct_plus_subjects") {
@@ -1561,8 +1560,8 @@ export async function GET(req: NextRequest) {
         student_id,
         full_name,
         conduct_label: conductPolicy.display_label,
-        conduct_teacher_id: cscaConductResponsible?.id ?? null,
-        conduct_teacher_name: cscaConductResponsible?.name ?? null,
+        conduct_teacher_id: conductResponsible?.id ?? null,
+        conduct_teacher_name: conductResponsible?.name ?? null,
 
         breakdown: finalBreakdown,
         calculated_breakdown: calculatedBreakdown,
@@ -1700,8 +1699,8 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     class_label: class_label ?? "",
     conduct_label: conductPolicy.display_label,
-    conduct_teacher_id: cscaConductResponsible?.id ?? null,
-    conduct_teacher_name: cscaConductResponsible?.name ?? null,
+    conduct_teacher_id: conductResponsible?.id ?? null,
+    conduct_teacher_name: conductResponsible?.name ?? null,
     is_csca: conductPolicy.is_csca,
     institution_policy_code: conductPolicy.is_csca ? "CSCA" : null,
     rubric_max: RUBRIC_MAX,
