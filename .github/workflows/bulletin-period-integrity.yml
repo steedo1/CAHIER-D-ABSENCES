@@ -1,0 +1,33 @@
+name: Bulletin integrity checks
+on:
+  push:
+    branches:
+      - fix/bulletin-period-integrity-20261209
+  pull_request:
+    branches:
+      - migration-render-test-20261021
+    paths:
+      - 'src/app/admin/bulletins/**'
+      - 'src/app/admin/notes/bulletins/**'
+      - 'src/app/api/admin/grades/bulletin/**'
+      - 'src/app/api/admin/conduite/**'
+      - 'src/lib/grades/bulletin-evaluation-period.mjs'
+      - 'test/bulletin-period-integrity.test.mjs'
+      - '.github/workflows/bulletin-period-integrity.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --test test/bulletin-period-integrity.test.mjs
+      - run: npm run typecheck
+      - run: npm run test:school-cards
+      - run: npm run test:multicycle
