@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { FileSpreadsheet, Printer } from "lucide-react";
 import InspectionCompositions from "@/components/admin/InspectionCompositions";
+import InspectionCompositionSummary from "@/components/admin/InspectionCompositionSummary";
 import { buildInspectionEffectifs, loadInspectionSchool, type InspectionSchool } from "@/lib/inspection-effectifs-dimbokro";
 
 export default function InspectionPage() {
@@ -46,6 +47,7 @@ export default function InspectionPage() {
       <p className="mt-4 text-xs text-slate-500">Les effectifs sont calculés à partir des inscriptions administratives actives, sans doublon. Si des renseignements manquent, le tirage reste possible : une note indique les effectifs non ventilés, sans inventer de données.</p>
     </section>}
     {school && <InspectionCompositions school={school}/>}
+    {school && <InspectionCompositionSummary school={school}/>}
     {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
   </main>;
 }

@@ -1,0 +1,38 @@
+import { genderIndex, isDimbokroInspectionSchool, type InspectionSchool } from "./inspection-effectifs-dimbokro";
+
+export const COMPOSITION_LEVELS = ["CP1","CP2","CE1","CE2","CM1","CM2"] as const;
+export type CompositionLevel = typeof COMPOSITION_LEVELS[number];
+export type CompositionPupil = { id: string; level: CompositionLevel; gender: string; applicable: boolean; composed: boolean | null; average: number | null };
+export type CompositionSummary = { event: {code:string; label:string; date:string}; track: "french"|"arabic"; pupils: CompositionPupil[]; warnings:string[] };
+
+export function inspectionCompositionSchoolName(name:string) {
+  return isDimbokroInspectionSchool(name) ? "École Islamique Franco Arabe" : name;
+}
+type Counts = [number|null,number|null,number|null,number|null,number|null];
+export function compositionCounts(pupils: readonly CompositionPupil[], scope: "G"|"F"|"T"): Counts {
+  const genderKnown=pupils.every(p=>genderIndex(p.gender)>=0);
+  if(scope!=="T"&&!genderKnown) return [null,null,null,null,null];
+  const rows=pupils.filter(p=>scope==="T"||genderIndex(p.gender)===(scope==="G"?0:1));
+  const applicable=rows.filter(p=>p.applicable);
+  if(rows.length>0&&applicable.length===0)return [rows.length,null,null,null,null];
+  const completePresence=applicable.every(p=>p.composed!==null);
+  const present=applicable.filter(p=>p.composed===true);
+  const completeMarks=completePresence&&present.every(p=>p.average!==null&&Number.isFinite(p.average)&&p.average>=0&&p.average<=10);
+  const admitted=completeMarks?present.filter(p=>p.average!>=5).length:null;
+  return [rows.length,completePresence?present.length:null,admitted,admitted===null?null:present.length-admitted,admitted!==null&&present.length?100*admitted/present.length:null];
+}
+const esc=(v:unknown)=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
+const dateFr=(date:string)=>date.split("-").reverse().join("/");
+export function buildCompositionSummaryHtml(school:InspectionSchool, report:CompositionSummary, number:string, drena:string) {
+  const headers=[...COMPOSITION_LEVELS,"TOTAL"];
+  const scopes=["G","F","T"] as const;
+  const all=report.pupils;
+  const columns=headers.flatMap(level=>scopes.map(scope=>compositionCounts(level==="TOTAL"?all:all.filter(p=>p.level===level),scope)));
+  const labels=["INSCRITS","ONT COMPOSÉ","MOY ≥ 5/10","MOY < 5/10","TAUX DE RÉUSSITE"];
+  const notes=[...report.warnings];
+  if(all.some(p=>genderIndex(p.gender)<0))notes.push("Sexe non renseigné : certaines ventilations restent à compléter.");
+  if(all.some(p=>p.applicable&&(p.composed===null||(p.composed&&p.average===null))))notes.push("Résultats incomplets : les cases non déterminables restent vides. Une note manquante n’est pas une absence.");
+  if(all.some(p=>!p.applicable))notes.push("Certains niveaux ne sont pas concernés par cette composition ; leurs inscrits restent comptabilisés.");
+  const table='<table><thead><tr><th rowspan="2" class="label"></th>'+headers.map(level=>'<th colspan="3">'+level+'</th>').join("")+'</tr><tr>'+headers.map(()=>scopes.map(s=>'<th>'+s+'</th>').join("")).join("")+'</tr></thead><tbody>'+labels.map((label,i)=>'<tr><th class="label">'+esc(label)+'</th>'+columns.map(col=>'<td>'+(col[i]===null?"":i===4?esc(col[i]!.toLocaleString("fr-FR",{maximumFractionDigits:2}))+" %":esc(col[i]))+'</td>').join("")+'</tr>').join("")+'</tbody></table>';
+  return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Tableau statistique des compositions</title><style>@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{margin:0;color:#111;font:10pt "Times New Roman",serif}.toolbar{padding:12px;background:#eef5ff;margin-bottom:12px}.toolbar button{padding:8px 14px;cursor:pointer}main{max-width:1100px;margin:auto}.heading{display:flex;justify-content:space-between;gap:12mm;line-height:1.5}.right{text-align:right}h1{font-size:12pt;text-align:center;border:2px solid #333;padding:3mm;margin:8mm 0 5mm}table{border-collapse:collapse;width:100%;table-layout:fixed;break-inside:avoid}th,td{border:.7pt solid #333;text-align:center;height:10mm;padding:1mm .2mm;font-size:8pt}.label{width:31mm;text-align:left;padding:1mm 2mm;font-size:9pt}.signature{text-align:right;margin:8mm 15mm;line-height:2}.notice{font-size:8pt}.school{margin:3mm 0;text-align:right;font-weight:bold}@media print{.toolbar{display:none}main{max-width:none}}</style></head><body><div class="toolbar"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button></div><main><div class="heading"><div>MINISTÈRE DE L’ÉDUCATION NATIONALE<br>ET DE L’ALPHABÉTISATION<br><br>DIRECTION RÉGIONALE : '+esc(drena)+'<br>INSPECTION DE L’ENSEIGNEMENT PRÉSCOLAIRE<br>ET PRIMAIRE : '+esc(school.dimbokro?"DIMBOKRO":school.inspection)+'<br>Service Examens et Concours</div><div class="right">RÉPUBLIQUE DE CÔTE D’IVOIRE<br>Union – Discipline – Travail<br><br>ANNÉE SCOLAIRE : '+esc(school.academicYear)+'<br>CURSUS : '+(report.track==="french"?"FRANÇAIS":"ARABE")+'</div></div><div class="school">EPP/EPV : '+esc(inspectionCompositionSchoolName(school.schoolName))+'</div><h1>TABLEAU STATISTIQUE DES RÉSULTATS DE LA COMPOSITION N° '+esc(number||"………")+' DU '+esc(dateFr(report.event.date))+'</h1>'+table+notes.map(n=>'<p class="notice">'+esc(n)+'</p>').join("")+'<div class="signature">Fait à '+esc(school.locality)+', le …………………<br><strong><u>Le Directeur</u></strong></div></main></body></html>';
+}
