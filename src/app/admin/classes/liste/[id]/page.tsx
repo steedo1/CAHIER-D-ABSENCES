@@ -19,7 +19,7 @@ import {
   isValidWrittenArabicName,
 } from "@/lib/class-list-arabic";
 
-type RosterResultPeriod = { id: string; code: string | null; label: string | null; short_label?: string | null; start_date: string; end_date: string; is_active?: boolean | null };
+type RosterResultPeriod = { id: string; code: string | null; label: string | null; short_label?: string | null; start_date: string; end_date: string; is_active?: boolean | null; primary_event_code?: string };
 type RosterResult = { average: number | null; rank: number | null; size?: number; denominator?: number };
 type ResultTrack = "french" | "arabic" | "standard";
 type RosterResultState = { key: string; tracks: ResultTrack[]; values: Partial<Record<ResultTrack, Record<string, RosterResult>>>; error: string };
@@ -639,17 +639,28 @@ export default function ClassListPrintPage() {
     let disposed = false;
     const timeout = window.setTimeout(() => controller.abort(), 15000);
     const query = new URLSearchParams({ class_id: classId, academic_year: resultYear });
-    void fetch("/api/admin/institution/grading-periods?" + query, { cache: "no-store", signal: controller.signal })
-      .then(async response => {
-        const body = await response.json();
-        if (!response.ok || !body.ok) throw new Error("Périodes indisponibles.");
-        const items: RosterResultPeriod[] = (Array.isArray(body.items) ? body.items : []).filter(
+    const request = (path: string) => fetch(path + "?" + query, { cache: "no-store", signal: controller.signal })
+      .then(async response => { const body = await response.json(); if (!response.ok || !body.ok) throw new Error("Périodes indisponibles."); return body; });
+    void Promise.allSettled([
+      request("/api/admin/institution/grading-periods"),
+      primaryList ? request("/api/admin/institution/primary-evaluation-events") : Promise.resolve({ events: [] }),
+    ]).then(([periods, events]) => {
+        if (controller.signal.aborted) return;
+        const items: RosterResultPeriod[] = (periods.status === "fulfilled" && Array.isArray(periods.value.items) ? periods.value.items : []).filter(
           (item: RosterResultPeriod) => item.is_active !== false && item.id && item.start_date && item.end_date);
-        if (!controller.signal.aborted) setResultPeriods({ key: resultScope, items, error: "" });
+        if (events.status === "fulfilled" && Array.isArray(events.value.events)) {
+          for (const event of events.value.events) {
+            if (event.printBulletin !== true || !event.code || !event.date || !event.label) continue;
+            items.push({ id: "MCPE:" + event.code, code: event.code, label: event.label,
+              start_date: event.date, end_date: event.date, primary_event_code: event.code });
+          }
+        }
+        const failed = periods.status === "rejected" || events.status === "rejected";
+        setResultPeriods({ key: resultScope, items, error: failed && !items.length ? "Périodes indisponibles." : "" });
       }).catch(() => { if (!disposed) setResultPeriods({ key: resultScope, items: [], error: "Périodes indisponibles." }); })
       .finally(() => window.clearTimeout(timeout));
     return () => { disposed = true; controller.abort(); window.clearTimeout(timeout); };
-  }, [classId, resultYear, resultScope, wantsResults]);
+  }, [classId, resultYear, resultScope, wantsResults, primaryList]);
 
   useEffect(() => {
     if (resultsMode !== "auto" || !wantsResults || !selectedResultPeriod || !resultKey) return;
@@ -659,9 +670,13 @@ export default function ClassListPrintPage() {
     setTermResults({ key: "", tracks: [], values: {}, error: "" });
     const query = new URLSearchParams({ class_id: classId, academic_year: resultYear,
       from: selectedResultPeriod.start_date, to: selectedResultPeriod.end_date,
-      grading_period_id: selectedResultPeriod.id, period_id: selectedResultPeriod.id,
       export_light: "1", skip_qr_png: "1" });
-    if (selectedResultPeriod.code) query.set("period_code", selectedResultPeriod.code);
+    if (selectedResultPeriod.primary_event_code) query.set("primary_event_code", selectedResultPeriod.primary_event_code);
+    else {
+      query.set("grading_period_id", selectedResultPeriod.id);
+      query.set("period_id", selectedResultPeriod.id);
+      if (selectedResultPeriod.code) query.set("period_code", selectedResultPeriod.code);
+    }
     void fetch("/api/admin/grades/bulletin?" + query, { cache: "no-store", signal: controller.signal })
       .then(async response => {
         const body = await response.json();
@@ -674,7 +689,6 @@ export default function ClassListPrintPage() {
             documents.some((row: any) => row.document?.[track]) || body.specialized.programs?.includes(track));
           if (!tracks.length) throw new Error("Aucun cursus disponible.");
           for (const track of tracks) {
-            if (track === "standard") continue;
             const entries: Record<string, RosterResult> = {};
             for (const row of documents) {
               const program = row.document?.[track];
@@ -744,6 +758,7 @@ export default function ClassListPrintPage() {
         <label className="flex items-center gap-2"><input type="radio" name="results-mode" checked={resultsMode === "auto"} onChange={() => { setTermResults({ key: "", tracks: [], values: {}, error: "" }); setResultsMode("auto"); }} />Liste préremplie</label>
       </div>
       {resultPeriods.key === resultScope && resultPeriods.error && <p role="alert" className="text-xs text-red-700">{resultPeriods.error}</p>}
+      {resultsMode === "auto" && !resultPeriodId && <p className="text-xs text-slate-600">Choisissez une période pour charger les résultats.</p>}
       {resultsLoading && <p role="status" className="text-xs text-slate-600">Chargement des résultats…</p>}
       {resultsMode === "auto" && currentResults?.error && <p role="alert" className="text-xs text-red-700">{currentResults.error} Choisissez la liste vierge pour imprimer sans résultats.</p>}
       {resultsMode === "auto" && configuredTrack && currentResults && !currentResults.error && !effectiveTrack && <p role="alert" className="text-xs text-red-700">Le cursus de cette classe ne dispose pas de résultats pour cette période.</p>}
