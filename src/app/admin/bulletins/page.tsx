@@ -3798,10 +3798,8 @@ function BulletinsPageContent() {
           --bulletin-navy: #0b2f57;
           --bulletin-navy-2: #123a63;
           --bulletin-navy-soft: #eef6fc;
-          --bulletin-gold: #b7791f;
-          --bulletin-gold-soft: #fff3d8;
-          --bulletin-green: #0f766e;
-          --bulletin-green-soft: #eefdf9;
+          --bulletin-sky: #2177a4;
+          --bulletin-sky-soft: #e2f1f9;
           --bulletin-border: #1e293b;
           --bulletin-muted-border: #a8b6c8;
           --bulletin-text: #111827;
@@ -3823,8 +3821,8 @@ function BulletinsPageContent() {
         .bulletin-header {
           border: 1px solid var(--bulletin-muted-border);
           border-top: 5px solid var(--bulletin-navy);
-          background: linear-gradient(180deg, #f6faff 0%, #ffffff 48%, #fffaf0 100%);
-          box-shadow: inset 0 -1px 0 rgba(183, 121, 31, 0.35);
+          background: linear-gradient(180deg, #f6faff 0%, #ffffff 48%, #f2f9fd 100%);
+          box-shadow: inset 0 -1px 0 rgba(33, 119, 164, 0.35);
         }
 
         .official-block {
@@ -3837,14 +3835,16 @@ function BulletinsPageContent() {
           color: #ffffff;
           background: var(--bulletin-navy);
           border: 1px solid var(--bulletin-navy);
-          border-radius: 2px;
+          border-radius: 9px 2px 9px 2px;
           letter-spacing: 0.035em;
-          box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12);
+          box-shadow: 0 2px 0 var(--bulletin-sky);
         }
 
         .official-subtitle {
           margin-top: 4px;
-          color: var(--bulletin-navy);
+          color: #ffffff;
+          background: var(--bulletin-sky);
+          border-radius: 999px;
           letter-spacing: 0.02em;
         }
 
@@ -3859,7 +3859,7 @@ function BulletinsPageContent() {
           width: 56mm;
           max-width: 78%;
           margin: 4px auto 3px;
-          border-top: 2px solid var(--bulletin-gold);
+          border-top: 2px solid var(--bulletin-sky);
         }
 
         .institution-info {
@@ -3867,7 +3867,8 @@ function BulletinsPageContent() {
         }
 
         .qr-box {
-          border-color: var(--bulletin-navy);
+          border-color: var(--bulletin-sky);
+          border-radius: 5px;
         }
 
         .school-logo-box {
@@ -3877,7 +3878,8 @@ function BulletinsPageContent() {
         .student-identity {
           background: linear-gradient(90deg, var(--bulletin-navy-soft) 0%, #ffffff 100%);
           border-color: var(--bulletin-muted-border);
-          border-left: 4px solid var(--bulletin-navy);
+          border-left: 4px solid var(--bulletin-sky);
+          border-radius: 6px;
         }
 
         .student-identity .font-semibold {
@@ -3886,7 +3888,8 @@ function BulletinsPageContent() {
 
         .student-photo-box {
           background: #ffffff;
-          border-color: var(--bulletin-muted-border);
+          border-color: var(--bulletin-sky);
+          border-radius: 5px;
         }
 
         .discipline-table {
@@ -3896,8 +3899,8 @@ function BulletinsPageContent() {
 
         .discipline-table .discipline-head th {
           color: #ffffff;
-          background: var(--bulletin-navy);
-          border-color: #08243f;
+          background: var(--bulletin-sky);
+          border-color: var(--bulletin-navy-2);
           font-weight: 700;
           letter-spacing: 0.015em;
         }
@@ -3907,23 +3910,24 @@ function BulletinsPageContent() {
         }
 
         .discipline-table tbody tr.group-total-row {
-          background: #e7f1fb;
+          background: var(--bulletin-sky-soft);
           color: var(--bulletin-navy);
           border-top: 1.5px solid var(--bulletin-navy-2);
           border-bottom: 1.5px solid var(--bulletin-navy-2);
         }
 
         .discipline-table tbody tr.totals-row {
-          background: var(--bulletin-gold-soft);
-          color: var(--bulletin-text);
-          border-top: 2px solid var(--bulletin-gold);
-          border-bottom: 2px solid var(--bulletin-gold);
+          background: var(--bulletin-sky);
+          color: #ffffff;
+          border-top: 2px solid var(--bulletin-sky);
+          border-bottom: 2px solid var(--bulletin-sky);
         }
 
         .bottom-card,
         .council-card,
         .visa-card {
           background: #ffffff;
+          border-radius: 6px;
           border-color: #94a3b8;
           border-width: 1.25px;
         }
@@ -3940,22 +3944,23 @@ function BulletinsPageContent() {
           background: var(--bulletin-navy);
           border-bottom: 1px solid var(--bulletin-navy);
           letter-spacing: 0.015em;
+          border-radius: 5px 5px 0 0;
         }
 
         .average-card {
-          background: var(--bulletin-green-soft);
-          border-color: #5eead4;
+          background: var(--bulletin-sky-soft);
+          border-color: var(--bulletin-sky);
           border-width: 1.5px;
         }
 
         .average-card .bottom-card-title {
           color: #ffffff;
-          background: var(--bulletin-green);
-          border-bottom-color: var(--bulletin-green);
+          background: var(--bulletin-navy);
+          border-bottom-color: var(--bulletin-navy);
         }
 
         .average-card .font-bold {
-          color: #075e57;
+          color: var(--bulletin-navy);
         }
 
         .council-appreciation {
@@ -3973,10 +3978,11 @@ function BulletinsPageContent() {
         }
 
         .bulletin-footer {
-          color: var(--bulletin-navy);
-          border-top: 1px solid rgba(148, 163, 184, 0.55);
+          color: #ffffff;
+          border-radius: 5px 5px 0 0;
+          border-top: 1px solid var(--bulletin-sky);
           padding-top: 2px;
-          background: transparent;
+          background: var(--bulletin-navy);
         }
 
         .sig-img {
