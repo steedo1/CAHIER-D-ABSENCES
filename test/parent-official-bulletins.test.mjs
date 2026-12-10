@@ -22,9 +22,22 @@ test("one official bulletin per trimester; draft QR and other children excluded"
   assert.deepEqual(select([a,b,issue("other",{student:"other"}),issue("future",{label:"T2",from:"2027-01-04",to:"2027-03-31"})]).map(r=>r.code), ["new"]);
   assert.equal(select([a,b])[0].general_avg, 13.78);
 });
-test("revoked latest issuance, missing QR, mismatched snapshot or expired QR never expose a stale or false bulletin", () => {
+test("revoked latest issuance never exposes stale bulletin; missing or unsafe QR keeps official results without a link", () => {
   const old = issue("old",{issued:"2026-12-04T10:00:00Z"});
-  for(const opts of [{status:"revoked"},{noQR:true},{revoked:true},{qrAvg:0},{expires:"2026-12-09T00:00:00Z"}]) assert.deepEqual(select([old,issue("new",opts)]),[]);
+  assert.deepEqual(select([old,issue("new",{status:"revoked"})]),[]);
+  for(const opts of [{noQR:true},{revoked:true},{qrAvg:0},{expires:"2026-12-09T00:00:00Z"}]) {
+    const result = select([old,issue("new",opts)]);
+    assert.equal(result.length, 1);
+    assert.equal(result[0].code, "official:new");
+    assert.equal(result[0].url, null);
+    assert.equal(result[0].general_avg, 13.78);
+  }
+});
+test("subject results come from the frozen official snapshot, even without QR", () => {
+  const row = issue("new",{noQR:true});
+  row.snapshot.response.subjects = [{subject_id:"math",subject_name:"Mathématiques"}];
+  row.snapshot.response.items[0].per_subject = [{subject_id:"math",avg20:15,is_assigned:true}];
+  assert.deepEqual(select([row])[0].subject_results,[{name:"Mathématiques",average:15,nc:false}]);
 });
 test("real zero remains zero and missing average remains null", () => {
   assert.equal(select([issue("zero",{avg:0})])[0].general_avg,0);

@@ -93,7 +93,9 @@ type GradePeriod = {
 
 type ParentBulletin = {
   code: string;
-  url: string;
+  url: string | null;
+  official_number?: string;
+  subject_results?: { name: string; average: number | null; nc: boolean }[];
   student_id: string;
   academic_year: string | null;
   period_label: string;
@@ -1122,8 +1124,8 @@ export default function ParentPage() {
         </section>
         {renderChildren(false)}
         {showFirstUseGuide ? (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-            <span>Choisissez un enfant pour accéder à son suivi.</span>
+          <div aria-label="Guide de première utilisation" className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+            <span>Dans <strong>Mes enfants</strong>, choisissez un enfant pour accéder à son suivi.</span>
             <button type="button" onClick={completeFirstUseGuide} className="min-h-11 shrink-0 font-bold" aria-label="Fermer le guide de première utilisation">Compris</button>
           </div>
         ) : null}
@@ -1148,7 +1150,7 @@ export default function ParentPage() {
                   <span className="mt-1 block text-xs font-medium text-slate-600">{kid.class_label || "Classe non renseignée"}{kid.matricule ? " · " + kid.matricule : ""}</span>
                   {kid.parent_connect?.status !== "legacy" && kid.parent_connect ? <span className={`mt-1 block text-xs font-semibold ${kid.parent_connect.allowed ? "text-emerald-800" : "text-amber-800"}`}>{kid.parent_connect.allowed ? "Parent Connect actif jusqu’au " + parentConnectEndLabel(kid.parent_connect.ends_at) : kid.parent_connect.status === "expired" ? "Parent Connect expiré · Renouveler à l’établissement" : "Parent Connect non activé · Paiement à l’établissement"}</span> : null}
                 </span>
-                <span className="shrink-0 text-emerald-800"><Icon name="arrow" size={18} /></span>
+                <span className="shrink-0 text-emerald-800"><span className="sr-only">Ouvrir</span><Icon name="arrow" size={18} /></span>
               </button>
             ))}
           </div>
@@ -1729,19 +1731,39 @@ export default function ParentPage() {
                 <h3 className="text-sm font-bold text-slate-600">{year}</h3>
                 <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                   {kidBulletins.filter(b => (b.academic_year || "Année scolaire") === year).map(bulletin => (
-                    <a key={bulletin.code} href={bulletin.url} className="flex min-h-[92px] items-center gap-3 p-3 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 sm:p-4">
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><Icon name="bulletin" size={20} /></span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-extrabold text-slate-950">{bulletin.period_label}</span>
-                        <span className="mt-1 block text-xs font-medium text-slate-600">Émis le {dateFr(bulletin.created_at)}</span>
-                        <span className="mt-1 block text-xs font-semibold text-emerald-800">Consulter le bulletin</span>
-                      </span>
-                      <span className="shrink-0 text-right">
-                        <span className="block text-xs font-medium text-slate-600">Moyenne</span>
-                        <span className="block text-base font-extrabold tabular-nums text-slate-950">{bulletin.general_avg != null ? formatAverage(bulletin.general_avg) + "/20" : "—"}</span>
-                      </span>
-                      <span className="shrink-0 text-slate-500"><Icon name="arrow" size={16} /></span>
-                    </a>
+                    <details key={bulletin.code} className="group">
+                      <summary className="flex min-h-[84px] cursor-pointer list-none items-center gap-3 p-3 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 sm:p-4 [&::-webkit-details-marker]:hidden">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><Icon name="bulletin" size={20} /></span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-extrabold text-slate-950">{bulletin.period_label}</span>
+                          <span className="mt-1 block text-xs font-medium text-slate-600">Émis le {dateFr(bulletin.created_at)}</span>
+                          <span className="mt-1 block text-xs font-semibold text-emerald-800">Résultats officiels</span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="block text-xs font-medium text-slate-600">Moyenne</span>
+                          <span className="block text-base font-extrabold tabular-nums text-slate-950">{bulletin.general_avg != null ? formatAverage(bulletin.general_avg) + "/20" : "—"}</span>
+                        </span>
+                        <span className="shrink-0 text-slate-500 group-open:rotate-180"><Icon name="chevron" size={16} /></span>
+                      </summary>
+                      <div className="space-y-3 border-t border-slate-100 p-3">
+                        {bulletin.official_number ? <p className="break-words text-xs text-slate-600">Réf. {bulletin.official_number}</p> : null}
+                        {bulletin.subject_results?.length ? (
+                          <dl className="divide-y divide-slate-100">
+                            {bulletin.subject_results.map((subject,index) => (
+                              <div key={index} className="flex items-center justify-between gap-2 py-2 text-sm">
+                                <dt className="text-slate-700">{subject.name}</dt>
+                                <dd className="shrink-0 font-bold tabular-nums text-slate-950">{subject.nc ? "NC" : subject.average == null ? "—" : formatAverage(subject.average) + "/20"}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        ) : null}
+                        {bulletin.url ? (
+                          <a href={bulletin.url} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#003766] px-3 text-sm font-bold text-white">Ouvrir le bulletin <Icon name="arrow" size={16} /></a>
+                        ) : (
+                          <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">Le document avec QR n’est pas disponible. Les résultats ci-dessus proviennent du registre officiel.</p>
+                        )}
+                      </div>
+                    </details>
                   ))}
                 </div>
               </section>

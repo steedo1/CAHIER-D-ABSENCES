@@ -25,21 +25,21 @@ test("l’invitation PWA ne concerne que l’espace parents et n’altère pas l
   assert.doesNotMatch(prompt, /fetch\(/);
 });
 
-test("les deux avatars élèves emploient une icône locale sans requête photo ni changement de cartes", async () => {
+test("les deux avatars élèves emploient une icône locale sans requête photo", async () => {
   const page = await read("src/app/parents/page.tsx");
   assert.match(page, /import \{ UserRound \} from "lucide-react"/);
-  assert.equal((page.match(/<UserRound size=\{28\}/g) || []).length, 2);
+  assert.equal((page.match(/<UserRound size=\{(?:23|28)\}/g) || []).length, 2);
   assert.doesNotMatch(page, /initials\(kid\.full_name\)/);
   assert.match(page, /h-\[52px\] w-\[52px\].*bg-\[#003766\]/);
-  assert.match(page, /h-16 w-16 place-items-center rounded-\[22px\] bg-slate-100/);
+  assert.match(page, /h-11 w-11 shrink-0 place-items-center rounded-xl bg-sky-50/);
   assert.doesNotMatch(page, /photo_url|avatar_url/);
 });
 
 test("la carte enfant rend l’action Ouvrir explicite sans ajouter de bouton imbriqué", async () => {
   const page = await read("src/app/parents/page.tsx");
   assert.match(page, /onClick=\{\(\) => openKid\(kid\.id\)\}/);
-  assert.match(page, /Ouvrir\s*<Icon name="arrow" size=\{17\}/);
-  assert.match(page, /bg-emerald-50 px-3 text-sm font-black text-emerald-800/);
+  assert.match(page, /<span className="sr-only">Ouvrir<\/span><Icon name="arrow" size=\{18\}/);
+  assert.match(page, /focus-visible:outline-emerald-600/);
   assert.match(page, /<UserRound size=\{28\} strokeWidth=\{2\.2\} aria-hidden="true" \/>/);
 });
 
@@ -52,7 +52,7 @@ test("le guide d’accueil est montré une seule fois, ignoré après ouverture 
   assert.match(page, /\{showFirstUseGuide \? \(/);
   assert.match(page, /Guide de première utilisation/);
   assert.match(page, /Mes enfants<\/strong>/);
-  assert.match(page, /Ouvrir<\/strong>/);
+  assert.match(page, /choisissez un enfant pour accéder à son suivi/);
   assert.match(page, /onClick=\{\(\) => openPrimary\(kids\.length \? "children" : "attach"\)\}/);
   assert.match(page, /onClick=\{completeFirstUseGuide\}/);
   assert.doesNotMatch(page.slice(page.indexOf("function completeFirstUseGuide"), page.indexOf("function openPrimary")), /fetch\(/);

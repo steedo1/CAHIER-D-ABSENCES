@@ -72,10 +72,17 @@ export function selectOfficialParentBulletins(issues: Row[], allowedIds: string[
         number(p.s?.g ?? p.general_avg) === number(item.general_avg);
     }).sort((a: Row, b: Row) => text(b.created_at).localeCompare(text(a.created_at)) || text(a.code).localeCompare(text(b.code)));
     const qr = matches[0];
-    if (!qr) return [];
+    const names = new Map<string, string>((Array.isArray(response.subjects) ? response.subjects : []).map((subject: Row) => [text(subject.subject_id), text(subject.subject_name)]));
+    const results = (Array.isArray(item.per_subject) ? item.per_subject : []).flatMap((subject: Row) => {
+      const name = names.get(text(subject.subject_id));
+      if (!name || subject.is_assigned === false) return [];
+      return [{ name, average: subject.is_nc === true ? null : number(subject.avg20), nc: subject.is_nc === true }];
+    });
     return [{
-      code: text(qr.code),
-      url: "/v/" + encodeURIComponent(text(qr.code)),
+      code: qr ? text(qr.code) : "official:" + text(issue.id),
+      url: qr ? "/v/" + encodeURIComponent(text(qr.code)) : null,
+      official_number: text(issue.official_number),
+      subject_results: results,
       student_id: text(issue.beneficiary_id),
       class_id: response.class?.id || null,
       academic_year: year,
