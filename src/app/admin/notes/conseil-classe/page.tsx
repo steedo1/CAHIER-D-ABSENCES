@@ -1,5 +1,6 @@
 // src/app/admin/notes/conseil-classe/page.tsx
 "use client";
+import { computeCouncilAppreciationText } from "@/lib/grades/council-appreciation";
 import SpecializedCorrespondentReports from "@/components/admin/SpecializedCorrespondentReports";
 import SchoolReportObservationsPanel from "@/components/admin/SchoolReportObservationsPanel";
 import { useBilingualCorrespondentMode } from "@/hooks/useBilingualCorrespondentMode";
@@ -569,40 +570,6 @@ function computeCouncilMentions(
   return { distinction, sanction };
 }
 
-function computeCouncilAppreciationText(
-  mentions: CouncilMentions,
-  generalAvg: number | null | undefined,
-  conductOn20: number | null | undefined
-): string {
-  const g =
-    generalAvg !== null && generalAvg !== undefined ? Number(generalAvg) : null;
-  const c =
-    conductOn20 !== null && conductOn20 !== undefined && Number.isFinite(conductOn20)
-      ? Number(conductOn20)
-      : null;
-
-  if (mentions.sanction === "blameConduct") return "Conduite très insuffisante.";
-  if (mentions.sanction === "warningConduct") return "Conduite à améliorer.";
-  if (mentions.sanction === "blameWork") return "Résultats très insuffisants.";
-  if (mentions.sanction === "warningWork") return "Résultats insuffisants.";
-
-  if (mentions.distinction === "excellence") return "Excellent travail.";
-  if (mentions.distinction === "honour") return "Très bon travail.";
-  if (mentions.distinction === "encouragement") return "Assez bon travail.";
-
-  if (g !== null && Number.isFinite(g)) {
-    if (g >= 10) return "Travail passable.";
-    return "Travail moyen.";
-  }
-
-  if (c !== null && Number.isFinite(c)) {
-    if (c >= 14) return "Conduite satisfaisante.";
-    if (c >= 10) return "Conduite correcte.";
-    return "Conduite à suivre.";
-  }
-
-  return "";
-}
 
 function computeRanksAndStats(res: BulletinResponse | null): EnrichedBulletin | null {
   if (!res) return null;
@@ -1600,11 +1567,7 @@ function LegacyConseilClassePage() {
           ? item.general_avg
           : null;
       const mentions = computeCouncilMentions(generalForCouncil, conductOn20, isCscaSchool);
-      const appreciation = computeCouncilAppreciationText(
-        mentions,
-        generalForCouncil,
-        conductOn20
-      );
+      const appreciation = computeCouncilAppreciationText(generalForCouncil);
 
       return {
         ...item,
