@@ -4388,6 +4388,31 @@ function BulletinsPageContent() {
         .bulletin-sheet .reference-footer-icon { height: 14px; width: 14px; flex: 0 0 14px; color: #d0eaff; }
         .bulletin-sheet .reference-brand .reference-footer-icon { width: 23px; height: 23px; flex-basis: 23px; }
 
+
+        /* Compacter le modèle A4 sans changer les données ni la pagination. */
+        .bulletin-sheet .reference-academic .qr-box { flex-basis: 88px; width: 88px; height: 88px; }
+        .bulletin-sheet .reference-academic .qr-box img { width: 82px; height: 82px; }
+        .bulletin-sheet .reference-school-grid { grid-template-columns: 88px minmax(0,1fr); }
+        .bulletin-sheet .school-logo-box { width: 88px; height: 88px; }
+        .bulletin-sheet .reference-identity-grid { grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,.82fr) 90px; }
+        .bulletin-sheet .student-identity { min-height: 0; }
+        .bulletin-sheet .reference-identity-grid > .student-photo-box { width: 90px; height: 91px; }
+        .bulletin-sheet .bottom-card { min-height: 0; }
+        .bulletin-sheet .reference-council-layout .visa-card { min-height: 100px; }
+        .bulletin-sheet .reference-council-layout .visa-card > div:first-child { min-height: 0; }
+        .bulletin-sheet .reference-council-layout .visa-card img { max-height: 80px; }
+        .bulletin-sheet .council-appreciation { min-height: 0; height: 44px; }
+        .bulletin-sheet .sig-box:not(:has(img)) { height: 18px; }
+        .bulletin-sheet .sig-box:not(:has(img)) .sig-ink { height: 16px; }
+        .bulletin-sheet .sig-box:not(:has(img)) .sig-line { border-top: 0; }
+        .bulletin-sheet .bulletin-content { gap: 3px; justify-content: flex-start; }
+        .bulletin-sheet .bulletin-content > :not(.bulletin-watermark):not(.bulletin-duplicata-watermark) { flex-shrink: 0; }
+        .bulletin-sheet .bulletin-footer { margin-top: auto; }
+        @media print {
+          .bulletin-sheet .bulletin-content { min-height: auto !important; height: auto !important; }
+          .bulletin-sheet .bulletin-footer { margin-top: 4px; }
+        }
+
       `}</style>
 
       {previewOpen &&
