@@ -11,7 +11,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Printer, RefreshCw, X } from "lucide-react";
+import { Printer, RefreshCw, X, GraduationCap as BulletinCap, UserRound as BulletinUser, CreditCard as BulletinId, Layers as BulletinLayers, Users as BulletinUsers, CalendarDays as BulletinCalendar, MapPin as BulletinPin, Flag as BulletinFlag, Mars as BulletinSex, BedDouble as BulletinBed, Repeat as BulletinRepeat, CircleCheck as BulletinCheck, Trophy as BulletinTrophy, BarChart3 as BulletinChart, Award as BulletinAward, MessageSquare as BulletinMessage, BookOpen as BulletinBook, Globe as BulletinGlobe, Lock as BulletinLock } from "lucide-react";
 import { createPortal, flushSync } from "react-dom";
 import { bulletinDocumentTitle } from "@/lib/education-bulletins";
 import { computeSubjectAppreciation } from "@/lib/grades/subject-appreciation";
@@ -1876,7 +1876,7 @@ function StudentBulletinCard({
 
     return (
       <React.Fragment key={s.subject_id}>
-        <tr className={specialRowClass}>
+        <tr className={`reference-subject-row ${specialRowClass}`}>
           <td className="bdr px-1 py-[1px]">
             <span className={isCscaConductRow ? "font-bold text-slate-900" : excludedFromTermAverage ? "font-semibold italic" : undefined} style={isCscaConductRow ? { fontSize: "1.04em" } : undefined}>
               {s.subject_name}
@@ -1985,7 +1985,7 @@ function StudentBulletinCard({
 
       {/* ENTÊTE OFFICIEL */}
       <div className="bdr bulletin-header mb-1 p-1">
-        <div className="grid grid-cols-3 items-start gap-2">
+        <div className="reference-official-grid grid grid-cols-3 items-start gap-2">
           <div className="official-block text-center text-[10px] leading-tight">
             <div className="font-semibold uppercase">{countryName}</div>
             <div className="text-[9px]">{countryMotto}</div>
@@ -1999,17 +1999,19 @@ function StudentBulletinCard({
 
           <div className="text-center">
             <div className="official-title text-[13px] font-bold uppercase leading-tight">
+              <BulletinCap aria-hidden="true" className="reference-cap" /><span>
               {bulletinDocumentTitle({
                 educationType: classInfo.education_type || "general_secondary",
                 periodKind: period.kind,
                 periodLabel: period.label || period.short_label,
                 periodCode: period.code,
               })}
+              </span>
             </div>
             <div className="official-subtitle text-[11px] font-semibold">{periodTitle(period)}</div>
           </div>
 
-          <div className="relative flex justify-end gap-2">
+          <div className="reference-academic relative flex justify-end gap-2">
             <div className="official-block text-right text-[10px] leading-tight mr-[118px]">
               <div>Année scolaire</div>
               <div className="font-semibold">{academicYear || "—"}</div>
@@ -2045,7 +2047,7 @@ function StudentBulletinCard({
           </div>
         </div>
 
-        <div className="mt-[2px] grid grid-cols-[110px_1fr_110px] items-start gap-2">
+        <div className="reference-school-grid mt-[2px] grid grid-cols-[110px_1fr_110px] items-start gap-2">
           <div className="school-logo-box flex h-[110px] w-[110px] items-center justify-center overflow-hidden bg-white p-1">
             {institution?.institution_logo_url ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -2082,18 +2084,18 @@ function StudentBulletinCard({
 
       {/* IDENTITÉ ÉLÈVE */}
       <div className="bdr student-identity mb-[2px] p-[5px]">
-        <div className="grid grid-cols-[1fr_1fr_1fr_86px] gap-2 text-[10px] leading-tight">
-          <div className="space-y-[2px]">
-            <div>
-              <span className="font-semibold">Nom & prénom(s) : </span>
+        <div className="reference-identity-grid grid grid-cols-[1fr_1fr_1fr_86px] gap-2 text-[10px] leading-tight">
+          <div className="reference-student-name">
+              <BulletinUser aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Nom & prénom(s) : </span>
               <span className="font-bold uppercase">{item.full_name}</span>
-            </div>
+          </div>
+          <div className="reference-identity-a space-y-[2px]">
             <div>
-              <span className="font-semibold">Matricule : </span>
+              <BulletinId aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Matricule : </span>
               <span>{item.matricule || "—"}</span>
             </div>
             <div>
-              <span className="font-semibold">Classe : </span>
+              <BulletinLayers aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Classe : </span>
               <span>{classInfo.label}</span>
               {(item.official_track_code === "1ereA1" || item.official_track_code === "tleA1" ||
                 item.official_track_code === "1ereA2" || item.official_track_code === "tleA2") && (
@@ -2109,45 +2111,45 @@ function StudentBulletinCard({
               </div>
             ) : null}
             <div>
-              <span className="font-semibold">Effectif : </span>
+              <BulletinUsers aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Effectif : </span>
               <span>{item.series_effectif ?? total}</span>
             </div>
           </div>
 
-          <div className="space-y-[2px]">
+          <div className="reference-identity-b space-y-[2px]">
             <div>
-              <span className="font-semibold">Sexe : </span>
-              <span>{sexLabel}</span>
-            </div>
-            <div>
-              <span className="font-semibold">Né(e) le : </span>
+              <BulletinCalendar aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Né(e) le : </span>
               <span>{birthdateLabel}</span>
             </div>
             <div>
-              <span className="font-semibold">Lieu de naissance : </span>
+              <BulletinPin aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Lieu de naissance : </span>
               <span>{birthPlaceLabel}</span>
             </div>
             <div>
-              <span className="font-semibold">Nationalité : </span>
+              <BulletinFlag aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Nationalité : </span>
               <span>{nationalityLabel}</span>
             </div>
           </div>
 
-          <div className="space-y-[2px]">
+          <div className="reference-identity-c space-y-[2px]">
             <div>
-              <span className="font-semibold">Régime : </span>
+              <BulletinSex aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Sexe : </span>
+              <span>{sexLabel}</span>
+            </div>
+            <div>
+              <BulletinCap aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Régime : </span>
               <span>{regimeLabel}</span>
             </div>
             <div>
-              <span className="font-semibold">Internat : </span>
+              <BulletinBed aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Internat : </span>
               <span>{boarderLabel}</span>
             </div>
             <div>
-              <span className="font-semibold">Redoublant(e) : </span>
+              <BulletinRepeat aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Redoublant(e) : </span>
               <span>{repeaterLabel}</span>
             </div>
             <div>
-              <span className="font-semibold">Affecté(e) : </span>
+              <BulletinCheck aria-hidden="true" className="reference-field-icon" /><span className="font-semibold">Affecté(e) : </span>
               <span>{assignedLabel}</span>
             </div>
           </div>
@@ -2313,7 +2315,7 @@ function StudentBulletinCard({
       {/* BLOCS BAS */}
       <div className="mt-1 grid grid-cols-3 gap-2 text-[10px] leading-tight">
         <div className="bdr bottom-card p-1">
-          <div className="bottom-card-title font-semibold text-center">Assiduité</div>
+          <div className="bottom-card-title font-semibold text-center"><BulletinCheck aria-hidden="true" className="reference-title-icon" />Assiduité</div>
           {conduct ? (
             <div className="mt-[2px] space-y-[2px]">
               <div>
@@ -2355,7 +2357,7 @@ function StudentBulletinCard({
         {/* ✅ Bloc moyennes : ajoute l’annuel quand disponible (dernière période) */}
         {showAnnual ? (
           <div className="bdr bottom-card average-card p-1 text-center">
-            <div className="bottom-card-title font-semibold">Moyennes</div>
+            <div className="bottom-card-title font-semibold"><BulletinTrophy aria-hidden="true" className="reference-title-icon" />Moyennes</div>
             <div className="mt-[3px] grid grid-cols-2 gap-2">
               <div>
                 <div className="text-[9px] font-semibold uppercase">Trimestre</div>
@@ -2396,15 +2398,15 @@ function StudentBulletinCard({
           </div>
         ) : (
           <div className="bdr bottom-card average-card p-1 text-center">
-            <div className="bottom-card-title font-semibold">Moyenne trimestrielle</div>
-            <div className="mt-[3px] text-[11px] font-bold">
-              Moyenne trimestrielle :{" "}
+            <div className="bottom-card-title font-semibold"><BulletinTrophy aria-hidden="true" className="reference-title-icon" />Moyenne trimestrielle</div>
+            <div className="reference-average-value mt-[3px] text-[11px] font-bold">
+              Moyenne :{" "}
               {formatNumberOrNCWithMarker(
                 item.general_avg,
                 showGeneralIncompleteMarker
               )} / 20
             </div>
-            <div className="mt-[2px]">
+            <div className="reference-average-rank mt-[2px]">
               Rang :{" "}
               <span className="font-semibold">
                 {generalAvgHasValue ? formatRankOrNC(item.rank) : "NC"}
@@ -2415,7 +2417,7 @@ function StudentBulletinCard({
         )}
 
         <div className="bdr bottom-card p-1 text-center">
-          <div className="bottom-card-title font-semibold">Résultats de la classe</div>
+          <div className="bottom-card-title font-semibold"><BulletinChart aria-hidden="true" className="reference-title-icon" />Résultats de la classe</div>
           <div className="mt-[2px] space-y-[2px]">
             <div>Moyenne générale : {formatNumber(stats.classAvg)}</div>
             <div>Moyenne maxi : {formatNumber(stats.highest)}</div>
@@ -2424,11 +2426,11 @@ function StudentBulletinCard({
         </div>
       </div>
 
-      <div className="mt-1 grid grid-cols-2 items-stretch gap-2 text-[10px] leading-tight">
+      <div className="reference-council-layout mt-1 grid grid-cols-2 items-stretch gap-2 text-[10px] leading-tight">
         <div className="flex flex-col gap-1">
-          <div className="bdr council-card flex-1 p-1">
+          <div className="reference-legacy-mentions bdr council-card flex-1 p-1">
             <div className="bottom-card-title font-semibold uppercase text-center">
-              Mentions du conseil de classe
+              <BulletinAward aria-hidden="true" className="reference-title-icon" />Mentions du conseil de classe
             </div>
             <div className="mt-[2px] text-[9px] font-semibold">DISTINCTIONS</div>
             <div className="mt-[2px] space-y-[2px] text-[9px]">
@@ -2501,7 +2503,7 @@ function StudentBulletinCard({
         <div className="flex flex-col gap-1">
           <div className="bdr council-card p-1">
             <div className="bottom-card-title font-semibold uppercase text-center">
-              Appréciations du conseil de classe
+              <BulletinMessage aria-hidden="true" className="reference-title-icon" />Appréciations du conseil de classe
             </div>
             <div className="council-appreciation mt-1 flex h-[64px] items-center justify-center bg-white px-1 bdr">
               <div className="text-center text-[11px] font-bold leading-snug">
@@ -2525,8 +2527,9 @@ function StudentBulletinCard({
       </div>
 
       <div className="bulletin-footer mt-1 pb-[2mm] text-center text-[9px] leading-tight text-black">
-        <div className="font-bold tracking-[0.04em]">www.mon-cahier.com</div>
-        <div className="font-semibold">Bulletin sécurisé par code QR</div>
+        <div className="reference-brand"><BulletinBook aria-hidden="true" className="reference-footer-icon" />MON CAHIER</div>
+        <div className="font-bold"><BulletinGlobe aria-hidden="true" className="reference-footer-icon" />www.mon-cahier.com</div>
+        <div className="font-semibold"><BulletinLock aria-hidden="true" className="reference-footer-icon" />Bulletin sécurisé par code QR</div>
       </div>
       </div>
     </div>
@@ -3638,6 +3641,141 @@ export default function BulletinsPage() {
             display: none !important;
           }
         }
+
+        /* Mise en page de référence : uniquement le bulletin imprimable. */
+        .bulletin-sheet {
+          --bulletin-navy: #062b59;
+          --bulletin-navy-2: #0b426d;
+          --bulletin-sky: #438fbc;
+          --bulletin-sky-soft: #dcedf7;
+          --bulletin-muted-border: #657c91;
+          --bulletin-text: #101a2d;
+        }
+        .bulletin-sheet::before, .bulletin-sheet::after { border: 0; }
+        .bulletin-sheet .bulletin-header {
+          border: 0; box-shadow: none;
+          padding: 3px 0 1px;
+          background: linear-gradient(158deg, rgba(227,239,250,.72), rgba(255,255,255,.12) 57%, rgba(226,239,250,.48));
+          border-radius: 0 0 18px 18px;
+        }
+        .bulletin-sheet .reference-official-grid {
+          grid-template-columns: minmax(0, 1.08fr) minmax(0, 1.58fr) minmax(0, 1.23fr);
+          align-items: start; gap: 8px;
+        }
+        .bulletin-sheet .reference-official-grid > .official-block {
+          border-right: 1px solid var(--bulletin-sky); padding: 3px 7px 3px 0;
+        }
+        .bulletin-sheet .reference-official-grid > .official-block > div:nth-child(2) {
+          border-bottom: 1px solid var(--bulletin-sky); padding-bottom: 4px;
+        }
+        .bulletin-sheet .reference-academic { align-items: flex-start; gap: 6px; }
+        .bulletin-sheet .reference-academic > .official-block { margin-right: 0; flex: 1; min-width: 0; text-align: center; }
+        .bulletin-sheet .reference-academic .official-block > div:nth-child(2) { border-bottom: 1px solid var(--bulletin-sky); padding-bottom: 3px; }
+        .bulletin-sheet .reference-academic .qr-box {
+          position: relative; flex: 0 0 110px; border: 1.5px solid var(--bulletin-sky); border-radius: 8px;
+        }
+        .bulletin-sheet .official-title {
+          display: flex; align-items: center; justify-content: center; gap: 8px;
+          width: 100%; padding: 8px 12px 10px 8px; border: 0;
+          font-size: 17px !important; line-height: 1.06; letter-spacing: 0;
+          background: linear-gradient(120deg, #083664, #05264e);
+          border-radius: 15px 0 20px 0; box-shadow: 0 4px 0 #54a9d4;
+        }
+        .bulletin-sheet .official-title .reference-cap { flex: 0 0 35px; width: 35px; height: 35px; color: #78c9ee; }
+        .bulletin-sheet .official-subtitle {
+          display: inline-block; min-width: 60%; margin: 7px auto 0; padding: 3px 12px;
+          background: #438fbc; font-size: 12px !important; border-radius: 999px;
+        }
+        .bulletin-sheet .reference-school-grid {
+          grid-template-columns: 110px minmax(0,1fr); align-items: center; gap: 16px; margin-top: 0;
+        }
+        .bulletin-sheet .reference-school-grid > :last-child { display: none; }
+        .bulletin-sheet .school-logo-box { background: transparent; }
+        .bulletin-sheet .reference-school-grid > :nth-child(2) { border-left: 1px solid var(--bulletin-sky); padding: 3px 8px; }
+        .bulletin-sheet .institution-title { font-size: 19px !important; letter-spacing: -.015em; }
+        .bulletin-sheet .institution-title::after { display: none; }
+        .bulletin-sheet .institution-info { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 5px; }
+        .bulletin-sheet .institution-info::before, .bulletin-sheet .institution-info::after {
+          content: ""; flex: 0 1 90px; height: 1px; background: var(--bulletin-sky);
+        }
+        .bulletin-sheet .student-identity {
+          border: 1px solid var(--bulletin-muted-border); border-radius: 10px;
+          background: linear-gradient(125deg,rgba(230,240,250,.65),rgba(255,255,255,.08));
+          padding: 6px 8px;
+        }
+        .bulletin-sheet .reference-identity-grid {
+          grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,.82fr) 96px;
+          grid-template-rows: auto 1fr; column-gap: 9px; row-gap: 4px; align-items: start;
+        }
+        .bulletin-sheet .reference-student-name { grid-column: 1 / 3; grid-row: 1; min-width: 0; font-size: 11px; }
+        .bulletin-sheet .reference-identity-grid > .reference-identity-a { grid-column: 1; grid-row: 2; border-right: 1px solid #a4b5c6; padding-right: 5px; }
+        .bulletin-sheet .reference-identity-grid > .reference-identity-b { grid-column: 2; grid-row: 2; }
+        .bulletin-sheet .reference-identity-grid > .reference-identity-c { grid-column: 3; grid-row: 1 / 3; border-left: 1px solid #a4b5c6; padding-left: 7px; }
+        .bulletin-sheet .reference-identity-grid > .student-photo-box {
+          grid-column: 4; grid-row: 1 / 3; width: 96px; height: 102px;
+          border: 2px solid #438fbc; border-radius: 9px; padding: 2px;
+        }
+        .bulletin-sheet .student-photo-box img { border-radius: 5px; }
+        .bulletin-sheet .reference-field-icon { width: 12px; height: 12px; vertical-align: -2px; margin-right: 4px; color: #0e4777; }
+        .bulletin-sheet .reference-student-name .font-bold { font-size: 1.12em; color: var(--bulletin-navy); }
+        .bulletin-sheet .discipline-table { border: 0; border-collapse: separate; border-spacing: 0; }
+        .bulletin-sheet .discipline-table .discipline-head th {
+          background: #438fbc; border: 0; border-right: 1px solid #a3cae3; padding-top: 5px; padding-bottom: 5px;
+        }
+        .bulletin-sheet .discipline-head th:first-child { border-radius: 7px 0 0 0; }
+        .bulletin-sheet .discipline-head th:last-child { border-radius: 0 7px 0 0; border-right: 0; }
+        .bulletin-sheet .discipline-table tbody td { border: 0; border-right: 1px solid #64758a; border-bottom: 1px solid #64758a; }
+        .bulletin-sheet .discipline-table tbody td:first-child { border-left: 1px solid #64758a; }
+        .bulletin-sheet .discipline-table tbody tr:nth-child(even):not(.group-total-row):not(.totals-row) { background: rgba(216,230,247,.72); }
+        .bulletin-sheet .discipline-table tbody tr.group-total-row { background: #d1ebf7; color: #101a2d; }
+        .bulletin-sheet .discipline-table tbody tr.totals-row { background: #438fbc; color: white; }
+        .bulletin-sheet .totals-row td { border-color: #a3cae3; padding-top: 3px; padding-bottom: 3px; }
+        .bulletin-sheet .totals-row td:first-child { border-radius: 0 0 0 7px; }
+        .bulletin-sheet .totals-row td:last-child { border-radius: 0 0 7px 0; }
+        .bulletin-sheet .reference-subject-row td:nth-child(-n+5) { font-weight: 700; }
+        .bulletin-sheet .reference-component-row td:first-child { font-style: italic; }
+        .bulletin-sheet .reference-component-row td:first-child::before { content: "• "; color: #092b56; }
+        .bulletin-sheet .bottom-card, .bulletin-sheet .council-card, .bulletin-sheet .visa-card {
+          border: 1px solid #657c91; border-radius: 8px; box-shadow: none; min-width: 0;
+          background: linear-gradient(150deg,rgba(248,251,255,.92),rgba(237,244,251,.45));
+        }
+        .bulletin-sheet .bottom-card-title {
+          display: flex; align-items: center; justify-content: center; gap: 6px;
+          background: linear-gradient(100deg,#0b3b70,#06264f); border: 0;
+          border-radius: 7px 7px 0 0; color: white; text-transform: none;
+          font-size: 12px; padding: 4px 3px; letter-spacing: 0;
+        }
+        .bulletin-sheet .reference-title-icon { width: 17px; height: 17px; flex: 0 0 17px; color: #a5d9f3; }
+        .bulletin-sheet .average-card { background: linear-gradient(150deg,#f3f9fd,#d6edf8); }
+        .bulletin-sheet .reference-average-value { font-size: 16px !important; font-weight: 800; color: #092b56; margin-top: 6px; }
+        .bulletin-sheet .reference-average-rank { display: table; background: #438fbc; color: white; border-radius: 999px; padding: 3px 15px; margin: 5px auto 2px; font-weight: 700; }
+        .bulletin-sheet .reference-average-rank .font-semibold { color: white; }
+        .bulletin-sheet .reference-council-layout { grid-template-rows: auto auto; }
+        .bulletin-sheet .reference-council-layout > div { display: contents; }
+        .bulletin-sheet .reference-council-layout > div:first-child > :first-child { grid-column: 1; grid-row: 1; }
+        .bulletin-sheet .reference-council-layout > div:last-child > :first-child { grid-column: 2; grid-row: 1; }
+        .bulletin-sheet .reference-council-layout > div:first-child > .visa-card { grid-column: 1; grid-row: 2; }
+        .bulletin-sheet .reference-council-layout > div:last-child > .visa-card { grid-column: 2; grid-row: 2; }
+        .bulletin-sheet .reference-council-layout .council-card { min-height: 0; }
+        .bulletin-sheet .reference-legacy-mentions { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto 1fr; column-gap: 8px; }
+        .bulletin-sheet .reference-legacy-mentions > .bottom-card-title { grid-column: 1 / 3; grid-row: 1; }
+        .bulletin-sheet .reference-legacy-mentions > :nth-child(2) { grid-column: 1; grid-row: 2; }
+        .bulletin-sheet .reference-legacy-mentions > :nth-child(3) { grid-column: 1; grid-row: 3; }
+        .bulletin-sheet .reference-legacy-mentions > :nth-child(4) { grid-column: 2; grid-row: 2; margin-top: 2px; border-left: 1px solid #a4b5c6; padding-left: 6px; }
+        .bulletin-sheet .reference-legacy-mentions > :nth-child(5) { grid-column: 2; grid-row: 3; border-left: 1px solid #a4b5c6; padding-left: 6px; }
+        .bulletin-sheet .council-appreciation { border-radius: 7px; background: transparent; }
+        .bulletin-sheet .council-appreciation > div { font-style: italic; font-size: 13px !important; }
+        .bulletin-sheet .bulletin-footer {
+          display: grid; grid-template-columns: 1fr 1fr 1.15fr; align-items: center; gap: 7px;
+          background: linear-gradient(166deg,#0b4074,#06254d 60%);
+          border: 0; border-top: 3px solid #438fbc; border-radius: 20px 20px 0 0;
+          color: white; padding: 7px 9px; margin-top: 5px;
+        }
+        .bulletin-sheet .bulletin-footer > div { display: flex; justify-content: center; align-items: center; gap: 5px; min-width: 0; }
+        .bulletin-sheet .reference-brand { font-size: 13px; font-weight: 800; white-space: nowrap; }
+        .bulletin-sheet .reference-footer-icon { height: 14px; width: 14px; flex: 0 0 14px; color: #d0eaff; }
+        .bulletin-sheet .reference-brand .reference-footer-icon { width: 23px; height: 23px; flex-basis: 23px; }
+
       `}</style>
 
       {previewOpen &&
