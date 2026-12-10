@@ -611,7 +611,7 @@ function ChildIdentity({
   onChange: (id: string) => void;
 }) {
   return (
-    <div className="mb-5 rounded-[24px] border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3.5">
           <div className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-[18px] bg-[#003766] text-base font-black text-white sm:h-14 sm:w-14">
@@ -619,7 +619,7 @@ function ChildIdentity({
           </div>
           <div className="min-w-0">
             <div className="text-[11px] font-black uppercase tracking-[0.18em] text-emerald-700">Enfant sélectionné</div>
-            <div className="mt-1 truncate text-xl font-black text-slate-950">{kid.full_name}</div>
+            <div className="mt-1 break-words text-base font-extrabold leading-snug text-slate-950 sm:text-lg">{kid.full_name}</div>
             <div className="mt-1 text-sm font-semibold text-slate-500">
               {kid.class_label || "Classe non renseignée"}
               {kid.matricule ? ` · ${kid.matricule}` : ""}
@@ -691,6 +691,7 @@ export default function ParentPage() {
   const [selectedKidId, setSelectedKidId] = useState("");
   const [childData, setChildData] = useState<Record<string, ChildData>>({});
   const [bulletins, setBulletins] = useState<ParentBulletin[]>([]);
+  const [bulletinsUnavailable, setBulletinsUnavailable] = useState(false);
   const [periods, setPeriods] = useState<GradePeriod[]>([]);
   const [selectedPeriodId, setSelectedPeriodId] = useState("");
   const [notifications, setNotifications] = useState<ParentNotification[]>([]);
@@ -767,8 +768,8 @@ export default function ParentPage() {
           fetchJson<{ items?: GradePeriod[] }>("/api/parent/grading-periods").catch(
             () => ({ items: [] }),
           ),
-          fetchJson<{ items?: ParentBulletin[] }>("/api/parent/bulletins").catch(
-            () => ({ items: [] }),
+          fetchJson<{ items?: ParentBulletin[]; unavailable?: boolean }>("/api/parent/bulletins").catch(
+            () => ({ items: [], unavailable: true }),
           ),
           fetchJson<{ items?: ParentNotification[] }>("/api/parent/notifications").catch(
             () => ({ items: [] }),
@@ -783,6 +784,7 @@ export default function ParentPage() {
       });
       setPeriods(Array.isArray(periodPayload.items) ? periodPayload.items : []);
       setBulletins(Array.isArray(bulletinPayload.items) ? bulletinPayload.items : []);
+      setBulletinsUnavailable("unavailable" in bulletinPayload && bulletinPayload.unavailable === true);
       setNotifications(
         Array.isArray(notificationPayload.items) ? notificationPayload.items : [],
       );
@@ -1759,30 +1761,43 @@ export default function ParentPage() {
 
   function renderBulletins() {
     if (!selectedKid) return null;
+    const years = Array.from(new Set(kidBulletins.map(b => b.academic_year || "Année scolaire"))).sort((a,b) => b.localeCompare(a));
     return (
       <>
         <ChildIdentity kid={selectedKid} kids={kids} onChange={openKid} />
-        {moduleBackHeader("Bulletins", "Consultez les bulletins publiés par l’établissement.", "Documents")}
-        {kidBulletins.length ? (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {kidBulletins.map((bulletin) => (
-              <article key={bulletin.code} className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="grid h-12 w-12 place-items-center rounded-2xl bg-slate-100 text-slate-700"><Icon name="bulletin" size={23} /></div>
-                <div className="mt-5 text-xs font-black uppercase tracking-[0.16em] text-slate-500">{bulletin.academic_year || "Année scolaire"}</div>
-                <div className="mt-2 text-xl font-black text-slate-950">{bulletin.period_label}</div>
-                {bulletin.general_avg != null ? (
-                  <div className="mt-3 text-sm font-bold text-slate-600">Moyenne générale : <span className="text-lg font-black text-slate-950">{formatAverage(Number(bulletin.general_avg))}/20</span></div>
-                ) : null}
-                <div className="mt-2 text-xs font-semibold text-slate-400">Publié le {dateFr(bulletin.created_at)}</div>
-                <a href={bulletin.url} className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-sm font-black text-white transition hover:bg-slate-800">
-                  Ouvrir le bulletin
-                  <Icon name="arrow" size={16} />
-                </a>
-              </article>
+        <button type="button" onClick={() => openChildModule("child")} className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-slate-600">
+          <span className="rotate-180"><Icon name="arrow" size={16} /></span> Suivi scolaire
+        </button>
+        <h2 className="mb-4 text-2xl font-extrabold text-slate-950">Bulletins</h2>
+        {bulletinsUnavailable ? (
+          <EmptyState icon="bulletin" title="Bulletins temporairement indisponibles" text="Actualisez la page pour réessayer." />
+        ) : years.length ? (
+          <div className="space-y-5">
+            {years.map(year => (
+              <section key={year} className="space-y-2">
+                <h3 className="text-sm font-bold text-slate-600">{year}</h3>
+                <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  {kidBulletins.filter(b => (b.academic_year || "Année scolaire") === year).map(bulletin => (
+                    <a key={bulletin.code} href={bulletin.url} className="flex min-h-[92px] items-center gap-3 p-3 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 sm:p-4">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><Icon name="bulletin" size={20} /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-extrabold text-slate-950">{bulletin.period_label}</span>
+                        <span className="mt-1 block text-xs font-medium text-slate-600">Émis le {dateFr(bulletin.created_at)}</span>
+                        <span className="mt-1 block text-xs font-semibold text-emerald-800">Consulter le bulletin</span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className="block text-xs font-medium text-slate-600">Moyenne</span>
+                        <span className="block text-base font-extrabold tabular-nums text-slate-950">{bulletin.general_avg != null ? formatAverage(bulletin.general_avg) + "/20" : "—"}</span>
+                      </span>
+                      <span className="shrink-0 text-slate-500"><Icon name="arrow" size={16} /></span>
+                    </a>
+                  ))}
+                </div>
+              </section>
             ))}
           </div>
         ) : (
-          <EmptyState icon="bulletin" title="Aucun bulletin disponible" text="Les bulletins apparaîtront ici après leur publication." />
+          <EmptyState icon="bulletin" title="Aucun bulletin disponible" text="Les bulletins officiels apparaîtront ici lorsqu’ils seront disponibles." />
         )}
       </>
     );
