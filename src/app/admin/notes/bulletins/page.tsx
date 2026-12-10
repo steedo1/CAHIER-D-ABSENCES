@@ -2407,11 +2407,7 @@ function StudentBulletinCard({
               )} / 20
             </div>
             <div className="reference-average-rank mt-[2px]">
-              Rang :{" "}
-              <span className="font-semibold">
-                {generalAvgHasValue ? formatRankOrNC(item.rank) : "NC"}
-              </span>{" "}
-              / {item.series_effectif ?? total}
+              <span>Rang :{" "}<span className="font-semibold">{generalAvgHasValue ? formatRankOrNC(item.rank) : "NC"}</span>{" "} / {item.series_effectif ?? total}</span>
             </div>
           </div>
         )}
@@ -3800,6 +3796,72 @@ export default function BulletinsPage() {
           .bulletin-sheet .bulletin-content { min-height: auto !important; height: auto !important; }
           .bulletin-sheet .bulletin-footer { margin-top: 4px; }
         }
+
+
+        /* Finitions de la maquette : tracé ondulé, rang et hiérarchie visuelle.
+           Dimensions A4, moteur de réduction, données et filigrane inchangés. */
+        .bulletin-sheet .bulletin-footer {
+          background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%201000%2064%22%20preserveAspectRatio%3D%22none%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22sky%22%3E%3Cstop%20stop-color%3D%22%2353acd5%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%234395c2%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22navy%22%3E%3Cstop%20stop-color%3D%22%23073467%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23062550%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20fill%3D%22url(%23sky)%22%20d%3D%22M0%2014%20C65%20-1%20155%201%20260%208%20S480%2019%20618%2014%20S875%200%201000%2010%20V64%20H0Z%22%2F%3E%3Cpath%20fill%3D%22url(%23navy)%22%20d%3D%22M0%2032%20C32%20-4%20106%20-2%20185%201%20C330%204%20422%2016%20546%2017%20C713%2020%20866%201%20935%208%20C966%2011%20985%2021%201000%2030%20V64%20H0Z%22%2F%3E%3C%2Fsvg%3E") center / 100% 100% no-repeat;
+          border: 0; border-radius: 0;
+          padding: 10px 12px 4px;
+          grid-template-columns: 1fr 1fr 1fr;
+          gap: 5px; min-height: 40px;
+          -webkit-print-color-adjust: exact; print-color-adjust: exact;
+        }
+        .bulletin-sheet .bulletin-footer > div {
+          font-size: 10px; line-height: 1.1; font-weight: 500;
+          color: #fff;
+        }
+        .bulletin-sheet .bulletin-footer > .reference-brand {
+          font-size: 15px; font-weight: 800; justify-content: flex-start;
+          padding-left: 14px;
+        }
+        .bulletin-sheet .bulletin-footer > div:last-child { justify-content: flex-end; }
+        .bulletin-sheet .reference-brand .reference-footer-icon { width: 26px; height: 26px; flex-basis: 26px; }
+        .bulletin-sheet .reference-footer-icon { height: 17px; width: 17px; flex-basis: 17px; }
+        .bulletin-sheet .average-card .reference-average-value {
+          font-size: 19px !important; line-height: 1.14; font-weight: 800;
+          margin-top: 3px; letter-spacing: -.025em;
+        }
+        .bulletin-sheet .average-card .reference-average-rank {
+          display: flex; width: 62%; max-width: 165px; box-sizing: border-box;
+          justify-content: center; align-items: baseline; flex-wrap: wrap;
+          gap: 0; white-space: pre-wrap;
+          margin: 4px auto 2px; padding: 4px 7px;
+          background: linear-gradient(100deg,#338fc1,#469dcb);
+          border-radius: 999px; color: #fff;
+          font-size: 15px; line-height: 1.08; font-weight: 800;
+        }
+        .bulletin-sheet .average-card .reference-average-rank .font-semibold { font-weight: 800; }
+        .bulletin-sheet .bottom-card-title {
+          justify-content: flex-start; padding: 4px 8px;
+          font-size: 13px; font-weight: 700; line-height: 1.15;
+          gap: 7px;
+        }
+        .bulletin-sheet .reference-title-icon {
+          width: 19px; height: 19px; flex-basis: 19px; color: #a8dff7;
+        }
+        .bulletin-sheet .council-appreciation > div {
+          font-size: 15px !important; font-weight: 800; font-style: italic;
+        }
+        .bulletin-sheet .visa-card > div:first-child,
+        .bulletin-sheet .visa-card > div:first-child > div:first-child {
+          font-weight: 700;
+        }
+        .bulletin-sheet .official-title {
+          font-size: 19px !important; line-height: 1.04;
+          border-radius: 14px 0 24px 0;
+          background: linear-gradient(110deg,#0a396d,#05264e);
+          box-shadow: 0 5px 0 #54a9d4;
+        }
+        .bulletin-sheet .official-title > span { text-wrap: balance; }
+        .bulletin-sheet .official-title .reference-cap { width: 40px; height: 40px; flex-basis: 40px; }
+        .bulletin-sheet .official-subtitle {
+          min-width: 64%; font-size: 14px !important; padding: 3px 10px;
+        }
+        .bulletin-sheet .student-identity .reference-field-icon { width: 14px; height: 14px; vertical-align: -3px; }
+        .bulletin-sheet .reference-identity-grid > .student-photo-box { border: 2px solid #438fbc; outline: 1px solid #b3d9ec; outline-offset: -4px; }
+        .bulletin-sheet .discipline-head th { font-weight: 800; }
 
       `}</style>
 
