@@ -1913,7 +1913,7 @@ function StudentBulletinCard({
           return (
             <tr
               key={`${s.subject_id}-${comp.id}`}
-              className="text-[9.5px] text-slate-700"
+              className="reference-component-row text-[9.5px] text-slate-700"
             >
               <td className="bdr px-1 py-[1px] pl-4">
                 {comp.short_label || comp.label}
@@ -3716,7 +3716,7 @@ export default function BulletinsPage() {
           border: 2px solid #438fbc; border-radius: 9px; padding: 2px;
         }
         .bulletin-sheet .student-photo-box img { border-radius: 5px; }
-        .bulletin-sheet .reference-field-icon { width: 12px; height: 12px; vertical-align: -2px; margin-right: 4px; color: #0e4777; }
+        .bulletin-sheet .reference-field-icon { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 4px; color: #0e4777; }
         .bulletin-sheet .reference-student-name .font-bold { font-size: 1.12em; color: var(--bulletin-navy); }
         .bulletin-sheet .discipline-table { border: 0; border-collapse: separate; border-spacing: 0; }
         .bulletin-sheet .discipline-table .discipline-head th {
