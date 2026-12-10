@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { UserRound } from "lucide-react";
 import { parentConnectMessage, parentConnectEndLabel, type ParentConnectStatus } from "@/lib/parent-connect/domain";
 import { MON_CAHIER_SW_URL } from "@/lib/offline";
@@ -93,7 +93,9 @@ type GradePeriod = {
 
 type ParentBulletin = {
   code: string;
-  url: string;
+  url: string | null;
+  official_number?: string;
+  subject_results?: { name: string; average: number | null; nc: boolean }[];
   student_id: string;
   academic_year: string | null;
   period_label: string;
@@ -203,6 +205,8 @@ type ChildData = {
   conduct: Conduct | null;
   textbook: ParentTextbookProgression[];
   timetable: TimetablePayload | null;
+  unavailable?: string[];
+  periodId?: string;
 };
 
 type IconName =
@@ -547,7 +551,7 @@ async function hasActivePushSubscription() {
 
 function PageLoader({ label = "Chargement…" }: { label?: string }) {
   return (
-    <div className="grid min-h-[240px] place-items-center rounded-[30px] border border-slate-200 bg-white p-8 shadow-sm">
+    <div className="grid min-h-[240px] place-items-center rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
       <div className="text-center">
         <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-emerald-100 border-t-emerald-600" />
         <div className="mt-4 text-sm font-bold text-slate-600">{label}</div>
@@ -566,7 +570,7 @@ function EmptyState({
   icon?: IconName;
 }) {
   return (
-    <div className="rounded-[30px] border border-dashed border-slate-300 bg-white p-8 text-center shadow-sm">
+    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-center">
       <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-500">
         <Icon name={icon} size={26} />
       </div>
@@ -588,9 +592,9 @@ function SectionHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <div className="text-xs font-black uppercase tracking-[0.2em] text-emerald-700">{eyebrow}</div>
+        <div className="sr-only">{eyebrow}</div>
         <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">{title}</h1>
         {description ? (
           <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-slate-500">{description}</p>
@@ -611,7 +615,7 @@ function ChildIdentity({
   onChange: (id: string) => void;
 }) {
   return (
-    <div className="mb-5 rounded-[24px] border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3.5">
           <div className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-[18px] bg-[#003766] text-base font-black text-white sm:h-14 sm:w-14">
@@ -619,7 +623,7 @@ function ChildIdentity({
           </div>
           <div className="min-w-0">
             <div className="text-[11px] font-black uppercase tracking-[0.18em] text-emerald-700">Enfant sélectionné</div>
-            <div className="mt-1 truncate text-xl font-black text-slate-950">{kid.full_name}</div>
+            <div className="mt-1 break-words text-base font-extrabold leading-snug text-slate-950 sm:text-lg">{kid.full_name}</div>
             <div className="mt-1 text-sm font-semibold text-slate-500">
               {kid.class_label || "Classe non renseignée"}
               {kid.matricule ? ` · ${kid.matricule}` : ""}
@@ -675,12 +679,12 @@ function ModuleCard({
     <button
       type="button"
       onClick={onClick}
-      className="group relative flex min-h-[132px] flex-col items-center justify-center overflow-hidden rounded-[24px] border border-slate-200 bg-white p-4 text-center shadow-sm transition duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-lg active:translate-y-0 active:scale-[0.97]"
+      className="group flex min-h-[88px] flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-2 text-center shadow-sm transition hover:border-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600"
     >
-      <div className={`grid h-12 w-12 place-items-center rounded-2xl ring-1 transition duration-150 group-hover:scale-105 group-active:scale-95 ${tones[tone]}`}>
+      <div className={`grid h-9 w-9 place-items-center rounded-xl ring-1 ${tones[tone]}`}>
         <Icon name={icon} size={23} />
       </div>
-      <div className="mt-3 text-sm font-black leading-5 text-slate-900 sm:text-base">{title}</div>
+      <div className="text-xs font-bold leading-4 text-slate-900 sm:text-sm">{title}</div>
     </button>
   );
 }
@@ -690,7 +694,9 @@ export default function ParentPage() {
   const [kids, setKids] = useState<Kid[]>([]);
   const [selectedKidId, setSelectedKidId] = useState("");
   const [childData, setChildData] = useState<Record<string, ChildData>>({});
+  const childRequests = useRef<Record<string, number>>({});
   const [bulletins, setBulletins] = useState<ParentBulletin[]>([]);
+  const [bulletinsUnavailable, setBulletinsUnavailable] = useState(false);
   const [periods, setPeriods] = useState<GradePeriod[]>([]);
   const [selectedPeriodId, setSelectedPeriodId] = useState("");
   const [notifications, setNotifications] = useState<ParentNotification[]>([]);
@@ -724,7 +730,7 @@ export default function ParentPage() {
     const own = periods.filter(
       (period) => period.institution_id === selectedKid.institution_id,
     );
-    return own.length ? own : periods;
+    return own;
   }, [periods, selectedKid?.institution_id]);
 
   const selectedPeriod = useMemo(
@@ -767,8 +773,8 @@ export default function ParentPage() {
           fetchJson<{ items?: GradePeriod[] }>("/api/parent/grading-periods").catch(
             () => ({ items: [] }),
           ),
-          fetchJson<{ items?: ParentBulletin[] }>("/api/parent/bulletins").catch(
-            () => ({ items: [] }),
+          fetchJson<{ items?: ParentBulletin[]; unavailable?: boolean }>("/api/parent/bulletins").catch(
+            () => ({ items: [], unavailable: true }),
           ),
           fetchJson<{ items?: ParentNotification[] }>("/api/parent/notifications").catch(
             () => ({ items: [] }),
@@ -783,6 +789,7 @@ export default function ParentPage() {
       });
       setPeriods(Array.isArray(periodPayload.items) ? periodPayload.items : []);
       setBulletins(Array.isArray(bulletinPayload.items) ? bulletinPayload.items : []);
+      setBulletinsUnavailable("unavailable" in bulletinPayload && bulletinPayload.unavailable === true);
       setNotifications(
         Array.isArray(notificationPayload.items) ? notificationPayload.items : [],
       );
@@ -802,12 +809,15 @@ export default function ParentPage() {
 
   async function loadChildData(kidId: string, force = false) {
     if (kids.find((kid) => kid.id === kidId)?.parent_connect?.allowed === false) {
+      childRequests.current[kidId] = (childRequests.current[kidId] || 0) + 1;
       setChildData((current) => ({ ...current, [kidId]: EMPTY_CHILD_DATA }));
       return;
     }
     const previous = childData[kidId];
-    if (previous?.loading) return;
-    if (!force && previous && !previous.error && previous.timetable) return;
+    if (!force && previous?.loading) return;
+    if (!force && previous && !previous.error && previous.timetable && previous.periodId === selectedPeriod?.id) return;
+    const requestId = (childRequests.current[kidId] || 0) + 1;
+    childRequests.current[kidId] = requestId;
 
     setChildData((current) => ({
       ...current,
@@ -851,6 +861,8 @@ export default function ParentPage() {
       ),
     ]);
 
+    if (childRequests.current[kidId] !== requestId) return;
+    const unavailable = ["absences", "sanctions", "notes", "conduct", "textbook", "timetable"].filter((_, index) => results[index].status === "rejected");
     const value = <T,>(index: number, fallback: T): T => {
       const result = results[index];
       return result.status === "fulfilled" ? (result.value as T) : fallback;
@@ -871,6 +883,8 @@ export default function ParentPage() {
       ...current,
       [kidId]: {
         loading: false,
+        unavailable,
+        periodId: selectedPeriod?.id,
         error:
           results.every((result) => result.status === "rejected")
             ? rejected?.reason?.message || "Données indisponibles."
@@ -1094,96 +1108,56 @@ export default function ParentPage() {
 
   function renderHome() {
     return (
-      <div className="mx-auto max-w-3xl pt-3 sm:pt-10">
-        <section className="rounded-[28px] border border-slate-200 bg-white px-6 py-9 text-center shadow-sm sm:px-10 sm:py-12">
-          <div className="mx-auto grid h-16 w-16 place-items-center rounded-[22px] bg-[#003766] text-white shadow-sm">
-            <Icon name="children" size={28} />
-          </div>
-          <div className="mt-6 text-xs font-black uppercase tracking-[0.2em] text-emerald-700">Mon Cahier</div>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">Bienvenue cher parent</h1>
-          <p className="mx-auto mt-4 max-w-xl text-sm font-medium leading-6 text-slate-500 sm:text-base">
-            Consultez simplement le suivi scolaire de vos enfants depuis le menu principal.
-          </p>
-        </section>
-        {showFirstUseGuide ? (
-          <section aria-label="Guide de première utilisation" className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-left shadow-sm">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-sm font-black text-emerald-900">Premiers pas dans l’espace parent</div>
-                <p className="mt-2 text-sm font-medium leading-6 text-slate-700">
-                  1. Touchez <strong>Mes enfants</strong> dans le menu.
-                  <br />
-                  2. Appuyez sur <strong>Ouvrir</strong> sur la fiche de votre enfant.
-                  <br />
-                  3. Choisissez la rubrique à consulter.
-                </p>
-              </div>
-              <button type="button" onClick={completeFirstUseGuide} className="shrink-0 rounded-lg px-2 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100" aria-label="Fermer le guide de première utilisation">
-                Compris
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => openPrimary(kids.length ? "children" : "attach")}
-              className="mt-3 inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white transition hover:bg-emerald-800"
-            >
-              {kids.length ? "Voir mes enfants" : "Ajouter un enfant"}
-              <Icon name="arrow" size={17} />
+      <div className="mx-auto max-w-3xl space-y-4">
+        <section className="rounded-2xl bg-[#003766] p-5 text-white">
+          <p className="text-sm font-medium text-sky-100">Mon Cahier · Espace parent</p>
+          <h1 className="mt-1 text-2xl font-extrabold">Bienvenue</h1>
+          <p className="mt-1 text-sm text-sky-100">Le suivi scolaire de vos enfants.</p>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => openPrimary(kids.length ? "children" : "attach")} className="rounded-xl bg-white p-3 text-left text-sm font-bold text-[#003766]">
+              <span className="block text-xl font-extrabold">{kids.length}</span> Enfant{kids.length !== 1 ? "s" : ""}
             </button>
-          </section>
+            <button type="button" onClick={() => openPrimary("messages")} className="rounded-xl bg-white/10 p-3 text-left text-sm font-bold text-white">
+              <span className="block text-xl font-extrabold">{unreadCount}</span> Message{unreadCount !== 1 ? "s" : ""} non lu{unreadCount !== 1 ? "s" : ""}
+            </button>
+          </div>
+        </section>
+        {renderChildren(false)}
+        {showFirstUseGuide ? (
+          <div aria-label="Guide de première utilisation" className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+            <span>Dans <strong>Mes enfants</strong>, choisissez un enfant pour accéder à son suivi.</span>
+            <button type="button" onClick={completeFirstUseGuide} className="min-h-11 shrink-0 font-bold" aria-label="Fermer le guide de première utilisation">Compris</button>
+          </div>
         ) : null}
       </div>
     );
   }
 
-  function renderChildren() {
+  function renderChildren(showHeading = true) {
     return (
-      <>
-        <SectionHeader
-          eyebrow="Famille"
-          title="Mes enfants"
-          description="Sélectionnez un enfant pour afficher les six rubriques de son suivi."
-        />
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className={showHeading ? "text-2xl font-extrabold text-slate-950" : "text-lg font-extrabold text-slate-950"}>Mes enfants</h2>
+          <button type="button" onClick={() => openPrimary("attach")} className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-emerald-800"><Icon name="plus" size={18} /> Ajouter</button>
+        </div>
         {kids.length ? (
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {kids.map((kid, index) => (
-              <button
-                key={kid.id}
-                type="button"
-                onClick={() => openKid(kid.id)}
-                className="group overflow-hidden rounded-[30px] border border-slate-200 bg-white text-left shadow-sm transition hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-900/5"
-              >
-                <div className={`h-2 ${index % 3 === 0 ? "bg-emerald-500" : index % 3 === 1 ? "bg-sky-500" : "bg-violet-500"}`} />
-                <div className="p-5">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="grid h-16 w-16 place-items-center rounded-[22px] bg-slate-100 text-xl font-black text-slate-700">
-                      <UserRound size={28} strokeWidth={2.2} aria-hidden="true" />
-                    </div>
-                    <span className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-3 text-sm font-black text-emerald-800 transition group-hover:bg-emerald-600 group-hover:text-white">
-                      Ouvrir
-                      <Icon name="arrow" size={17} />
-                    </span>
-                  </div>
-                  <div className="mt-5 text-xl font-black text-slate-950">{kid.full_name}</div>
-                  <div className="mt-2 inline-flex rounded-full bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-600">
-                    {kid.class_label || "Classe non renseignée"}
-                  </div>
-                  {kid.parent_connect?.status !== "legacy" && kid.parent_connect ? <div className={`mt-3 rounded-xl px-3 py-2 text-xs font-bold ${kid.parent_connect.allowed ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>{kid.parent_connect.allowed ? `Parent Connect actif jusqu’au ${parentConnectEndLabel(kid.parent_connect.ends_at)}` : kid.parent_connect.status === "expired" ? "Parent Connect expiré · Renouveler à l’établissement" : "Parent Connect non activé · Paiement à l’établissement"}</div> : null}
-                  {kid.matricule ? (
-                    <div className="mt-4 text-xs font-bold text-slate-400">Matricule : {kid.matricule}</div>
-                  ) : null}
-                </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            {kids.map(kid => (
+              <button key={kid.id} type="button" onClick={() => openKid(kid.id)} className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm hover:border-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sky-50 text-[#003766]"><UserRound size={23} aria-hidden="true" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-sm font-extrabold leading-snug text-slate-950 sm:text-base">{kid.full_name}</span>
+                  <span className="mt-1 block text-xs font-medium text-slate-600">{kid.class_label || "Classe non renseignée"}{kid.matricule ? " · " + kid.matricule : ""}</span>
+                  {kid.parent_connect?.status !== "legacy" && kid.parent_connect ? <span className={`mt-1 block text-xs font-semibold ${kid.parent_connect.allowed ? "text-emerald-800" : "text-amber-800"}`}>{kid.parent_connect.allowed ? "Parent Connect actif jusqu’au " + parentConnectEndLabel(kid.parent_connect.ends_at) : kid.parent_connect.status === "expired" ? "Parent Connect expiré · Renouveler à l’établissement" : "Parent Connect non activé · Paiement à l’établissement"}</span> : null}
+                </span>
+                <span className="shrink-0 text-emerald-800"><span className="sr-only">Ouvrir</span><Icon name="arrow" size={18} /></span>
               </button>
             ))}
           </div>
         ) : (
-          <EmptyState
-            icon="children"
-            title="Aucun enfant lié"
-            text="Utilisez la rubrique Ajouter un enfant pour commencer."
-          />
+          <EmptyState icon="children" title="Aucun enfant lié" text="Ajoutez votre enfant avec son matricule." />
         )}
-      </>
+      </section>
     );
   }
 
@@ -1197,7 +1171,7 @@ export default function ParentPage() {
         />
         <form
           onSubmit={attachChild}
-          className="rounded-[32px] border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
         >
           <div className="grid h-16 w-16 place-items-center rounded-[22px] bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
             <Icon name="plus" size={28} />
@@ -1252,7 +1226,7 @@ export default function ParentPage() {
           }
         />
 
-        <div className={`mb-5 flex flex-col gap-3 rounded-[26px] border p-4 sm:flex-row sm:items-center sm:justify-between ${
+        <div className={`mb-5 flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
           pushEnabled
             ? "border-slate-200 bg-slate-100"
             : "border-emerald-100 bg-emerald-50"
@@ -1297,7 +1271,7 @@ export default function ParentPage() {
                 key={item.id}
                 type="button"
                 onClick={() => !item.read_at && markMessagesRead([item.id])}
-                className={`w-full rounded-[26px] border p-4 text-left shadow-sm transition hover:border-slate-300 hover:shadow-md ${
+                className={`w-full rounded-2xl border p-4 text-left shadow-sm transition hover:border-slate-300 hover:shadow-md ${
                   item.read_at
                     ? "border-slate-200 bg-white"
                     : "border-emerald-200 bg-emerald-50/70"
@@ -1339,11 +1313,11 @@ export default function ParentPage() {
         <SectionHeader
           eyebrow="Tableau de bord"
           title="Suivi scolaire"
-          description="Toutes les informations sont organisées en six rubriques simples."
+          
           action={
             <button
               type="button"
-              onClick={() => loadChildData(selectedKid.id, true)}
+              onClick={() => { void loadChildData(selectedKid.id, true); void loadInitialData(); }}
               className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-700 shadow-sm transition hover:bg-slate-50"
             >
               <Icon name="refresh" size={17} />
@@ -1352,20 +1326,15 @@ export default function ParentPage() {
           }
         />
 
-        {selectedData.loading && !selectedData.timetable ? (
-          <PageLoader label="Chargement du suivi…" />
-        ) : selectedData.error ? (
-          <EmptyState icon="wifi" title="Données indisponibles" text={selectedData.error} />
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
             <ModuleCard
-              title="Absences et retards"
+              title="Assiduité"
               icon="clock"
               tone="amber"
               onClick={() => openChildModule("absences")}
             />
             <ModuleCard
-              title="Cahier de notes"
+              title="Notes"
               icon="notes"
               tone="sky"
               onClick={() => openChildModule("notes")}
@@ -1377,7 +1346,7 @@ export default function ParentPage() {
               onClick={() => openChildModule("textbook")}
             />
             <ModuleCard
-              title="Bulletin"
+              title="Bulletins"
               icon="bulletin"
               tone="slate"
               onClick={() => openChildModule("bulletins")}
@@ -1389,18 +1358,17 @@ export default function ParentPage() {
               onClick={() => openChildModule("timetable")}
             />
             <ModuleCard
-              title="Sanctions"
+              title="Conduite"
               icon="shield"
               tone="rose"
               onClick={() => openChildModule("sanctions")}
             />
-          </div>
-        )}
+        </div>
       </>
     );
   }
 
-  function moduleBackHeader(title: string, description: string, eyebrow: string) {
+  function moduleBackHeader(title: string, _description: string, eyebrow: string) {
     return (
       <>
         <button
@@ -1411,7 +1379,7 @@ export default function ParentPage() {
           <span className="rotate-180"><Icon name="arrow" size={16} /></span>
           Retour au suivi
         </button>
-        <SectionHeader eyebrow={eyebrow} title={title} description={description} />
+        <SectionHeader eyebrow={eyebrow} title={title} description={undefined} />
       </>
     );
   }
@@ -1422,16 +1390,16 @@ export default function ParentPage() {
       <>
         <ChildIdentity kid={selectedKid} kids={kids} onChange={openKid} />
         {moduleBackHeader("Absences et retards", "Les événements récents sont présentés du plus récent au plus ancien.", "Assiduité")}
-        <div className="mb-5 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-[24px] border border-rose-100 bg-rose-50 p-4">
+        <div className="mb-4 grid grid-cols-3 gap-2">
+          <div className="rounded-2xl border border-rose-100 bg-rose-50 p-4">
             <div className="text-xs font-black uppercase tracking-wide text-rose-700">Absences</div>
             <div className="mt-2 text-3xl font-black text-rose-950">{absencesCount}</div>
           </div>
-          <div className="rounded-[24px] border border-amber-100 bg-amber-50 p-4">
+          <div className="rounded-2xl border border-amber-100 bg-amber-50 p-4">
             <div className="text-xs font-black uppercase tracking-wide text-amber-700">Retards</div>
             <div className="mt-2 text-3xl font-black text-amber-950">{latesCount}</div>
           </div>
-          <div className="rounded-[24px] border border-sky-100 bg-sky-50 p-4">
+          <div className="rounded-2xl border border-sky-100 bg-sky-50 p-4">
             <div className="text-xs font-black uppercase tracking-wide text-sky-700">Minutes de retard</div>
             <div className="mt-2 text-3xl font-black text-sky-950">{lateMinutes}</div>
           </div>
@@ -1439,7 +1407,7 @@ export default function ParentPage() {
         {selectedData.events.length ? (
           <div className="space-y-3">
             {selectedData.events.map((event) => (
-              <div key={event.id} className="rounded-[26px] border border-slate-200 bg-white p-4 shadow-sm">
+              <div key={event.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                 <div className="flex items-start gap-4">
                   <div className={`grid h-11 w-11 place-items-center rounded-2xl ${event.type === "absent" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
                     <Icon name="clock" size={21} />
@@ -1509,49 +1477,36 @@ export default function ParentPage() {
       <>
         <ChildIdentity kid={selectedKid} kids={kids} onChange={openKid} />
         {moduleBackHeader("Cahier de notes", "Les notes sont organisées par matière et par trimestre.", "Résultats")}
-        <div className="mb-5 flex flex-col gap-3 rounded-[26px] border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="text-xs font-black uppercase tracking-wide text-slate-500">Moyenne des notes publiées</div>
-            <div className="mt-1 text-3xl font-black text-slate-950">{formatAverage(overallAverage)}/20</div>
+            <div className="text-xs font-black uppercase tracking-wide text-slate-500">Indicateur des notes publiées (non officiel)</div>
+            <div className="mt-1 text-3xl font-black text-slate-950">{overallAverage == null ? "—" : formatAverage(overallAverage) + "/20"}</div>
           </div>
           {renderPeriodSelector()}
         </div>
         {subjects.length ? (
           <div className="space-y-4">
             {subjects.map((subject) => (
-              <section key={subject.key} className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-sm">
+              <section key={subject.key} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-4">
                   <div>
                     <div className="text-lg font-black text-slate-950">{subject.label}</div>
                     <div className="mt-1 text-xs font-bold text-slate-400">{subject.grades.length} note{subject.grades.length > 1 ? "s" : ""}</div>
                   </div>
                   <div className="rounded-2xl bg-sky-50 px-4 py-2 text-lg font-black text-sky-800 ring-1 ring-sky-100">
-                    {formatAverage(subject.average)}/20
+                    {subject.average == null ? "—" : formatAverage(subject.average) + "/20"}
                   </div>
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[650px] border-collapse text-left text-sm">
-                    <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                      <tr>
-                        <th className="px-5 py-3 font-black">Date</th>
-                        <th className="px-5 py-3 font-black">Évaluation</th>
-                        <th className="px-5 py-3 font-black">Intitulé</th>
-                        <th className="px-5 py-3 text-center font-black">Coefficient</th>
-                        <th className="px-5 py-3 text-right font-black">Note</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {subject.grades.map((grade) => (
-                        <tr key={grade.id} className="hover:bg-slate-50/70">
-                          <td className="px-5 py-4 font-semibold text-slate-500">{dateFr(grade.eval_date)}</td>
-                          <td className="px-5 py-4 font-bold text-slate-700">{gradeKindLabel(grade.eval_kind)}</td>
-                          <td className="px-5 py-4 font-semibold text-slate-500">{grade.title || "—"}</td>
-                          <td className="px-5 py-4 text-center font-black text-slate-600">{grade.coeff || 1}</td>
-                          <td className="px-5 py-4 text-right text-base font-black text-slate-950">{grade.score == null ? "—" : `${Number(grade.score).toFixed(2).replace(".", ",")}/${grade.scale || 20}`}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="divide-y divide-slate-100">
+                  {subject.grades.map(grade => (
+                    <div key={grade.id} className="flex items-center gap-3 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="break-words text-sm font-semibold text-slate-900">{grade.title || gradeKindLabel(grade.eval_kind)}</div>
+                        <div className="mt-1 text-xs text-slate-600">{dateFr(grade.eval_date)} · {gradeKindLabel(grade.eval_kind)} · Coef. {grade.coeff || 1}</div>
+                      </div>
+                      <div className="shrink-0 text-base font-extrabold tabular-nums text-slate-950">{grade.score == null ? "—" : Number(grade.score).toFixed(2).replace(".", ",") + "/" + (grade.scale || 20)}</div>
+                    </div>
+                  ))}
                 </div>
               </section>
             ))}
@@ -1612,7 +1567,7 @@ export default function ParentPage() {
         {subjects.length ? (
           <>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-              <div className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <label className="block text-xs font-black uppercase tracking-[0.16em] text-slate-500" htmlFor="textbook-subject">
                   Matière
                 </label>
@@ -1638,7 +1593,7 @@ export default function ParentPage() {
                 </div>
               </div>
 
-              <div className="rounded-[28px] bg-gradient-to-br from-emerald-600 to-teal-700 p-5 text-white shadow-lg shadow-emerald-900/10">
+              <div className="rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 p-5 text-white shadow-lg shadow-emerald-900/10">
                 <div className="text-xs font-black uppercase tracking-[0.18em] text-emerald-100">Taux d’exécution</div>
                 <div className="mt-2 text-4xl font-black">{progress}%</div>
                 <div className="mt-4 h-3 overflow-hidden rounded-full bg-white/20">
@@ -1658,7 +1613,7 @@ export default function ParentPage() {
             </button>
 
             {showProgression ? (
-              <section className="mt-4 rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
+              <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">Progression</div>
@@ -1704,7 +1659,7 @@ export default function ParentPage() {
                   {lessons.map((lesson) => {
                     const open = !!expandedLessons[lesson.id];
                     return (
-                      <article key={lesson.id} className="overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-sm">
+                      <article key={lesson.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                         <button
                           type="button"
                           onClick={() =>
@@ -1759,30 +1714,63 @@ export default function ParentPage() {
 
   function renderBulletins() {
     if (!selectedKid) return null;
+    const years = Array.from(new Set(kidBulletins.map(b => b.academic_year || "Année scolaire"))).sort((a,b) => b.localeCompare(a));
     return (
       <>
         <ChildIdentity kid={selectedKid} kids={kids} onChange={openKid} />
-        {moduleBackHeader("Bulletins", "Consultez les bulletins publiés par l’établissement.", "Documents")}
-        {kidBulletins.length ? (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {kidBulletins.map((bulletin) => (
-              <article key={bulletin.code} className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="grid h-12 w-12 place-items-center rounded-2xl bg-slate-100 text-slate-700"><Icon name="bulletin" size={23} /></div>
-                <div className="mt-5 text-xs font-black uppercase tracking-[0.16em] text-slate-500">{bulletin.academic_year || "Année scolaire"}</div>
-                <div className="mt-2 text-xl font-black text-slate-950">{bulletin.period_label}</div>
-                {bulletin.general_avg != null ? (
-                  <div className="mt-3 text-sm font-bold text-slate-600">Moyenne générale : <span className="text-lg font-black text-slate-950">{formatAverage(Number(bulletin.general_avg))}/20</span></div>
-                ) : null}
-                <div className="mt-2 text-xs font-semibold text-slate-400">Publié le {dateFr(bulletin.created_at)}</div>
-                <a href={bulletin.url} className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-sm font-black text-white transition hover:bg-slate-800">
-                  Ouvrir le bulletin
-                  <Icon name="arrow" size={16} />
-                </a>
-              </article>
+        <button type="button" onClick={() => openChildModule("child")} className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-slate-600">
+          <span className="rotate-180"><Icon name="arrow" size={16} /></span> Suivi scolaire
+        </button>
+        <h2 className="mb-4 text-2xl font-extrabold text-slate-950">Bulletins</h2>
+        {bulletinsUnavailable ? (
+          <EmptyState icon="bulletin" title="Bulletins temporairement indisponibles" text="Actualisez la page pour réessayer." />
+        ) : years.length ? (
+          <div className="space-y-5">
+            {years.map(year => (
+              <section key={year} className="space-y-2">
+                <h3 className="text-sm font-bold text-slate-600">{year}</h3>
+                <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  {kidBulletins.filter(b => (b.academic_year || "Année scolaire") === year).map(bulletin => (
+                    <details key={bulletin.code} className="group">
+                      <summary className="flex min-h-[84px] cursor-pointer list-none items-center gap-3 p-3 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600 sm:p-4 [&::-webkit-details-marker]:hidden">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800"><Icon name="bulletin" size={20} /></span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-extrabold text-slate-950">{bulletin.period_label}</span>
+                          <span className="mt-1 block text-xs font-medium text-slate-600">Émis le {dateFr(bulletin.created_at)}</span>
+                          <span className="mt-1 block text-xs font-semibold text-emerald-800">Résultats officiels</span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="block text-xs font-medium text-slate-600">Moyenne</span>
+                          <span className="block text-base font-extrabold tabular-nums text-slate-950">{bulletin.general_avg != null ? formatAverage(bulletin.general_avg) + "/20" : "—"}</span>
+                        </span>
+                        <span className="shrink-0 text-slate-500 group-open:rotate-180"><Icon name="chevron" size={16} /></span>
+                      </summary>
+                      <div className="space-y-3 border-t border-slate-100 p-3">
+                        {bulletin.official_number ? <p className="break-words text-xs text-slate-600">Réf. {bulletin.official_number}</p> : null}
+                        {bulletin.subject_results?.length ? (
+                          <dl className="divide-y divide-slate-100">
+                            {bulletin.subject_results.map((subject,index) => (
+                              <div key={index} className="flex items-center justify-between gap-2 py-2 text-sm">
+                                <dt className="text-slate-700">{subject.name}</dt>
+                                <dd className="shrink-0 font-bold tabular-nums text-slate-950">{subject.nc ? "NC" : subject.average == null ? "—" : formatAverage(subject.average) + "/20"}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        ) : null}
+                        {bulletin.url ? (
+                          <a href={bulletin.url} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#003766] px-3 text-sm font-bold text-white">Ouvrir le bulletin <Icon name="arrow" size={16} /></a>
+                        ) : (
+                          <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">Le document avec QR n’est pas disponible. Les résultats ci-dessus proviennent du registre officiel.</p>
+                        )}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </section>
             ))}
           </div>
         ) : (
-          <EmptyState icon="bulletin" title="Aucun bulletin disponible" text="Les bulletins apparaîtront ici après leur publication." />
+          <EmptyState icon="bulletin" title="Aucun bulletin disponible" text="Les bulletins officiels apparaîtront ici lorsqu’ils seront disponibles." />
         )}
       </>
     );
@@ -1812,7 +1800,7 @@ export default function ParentPage() {
         )}
 
         {timetablePeriods.length ? (
-          <section className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-sm">
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-100 px-4 py-4 sm:px-5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -1938,7 +1926,7 @@ export default function ParentPage() {
         <ChildIdentity kid={selectedKid} kids={kids} onChange={openKid} />
         {moduleBackHeader("Sanctions", "La conduite reste visible de façon synthétique, puis les sanctions sont détaillées.", "Conduite")}
         {conduct ? (
-          <section className="mb-5 rounded-[30px] bg-gradient-to-br from-violet-700 to-indigo-800 p-5 text-white shadow-lg shadow-violet-900/10 sm:p-6">
+          <section className="mb-5 rounded-2xl bg-gradient-to-br from-violet-700 to-indigo-800 p-5 text-white shadow-lg shadow-violet-900/10 sm:p-6">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <div className="text-xs font-black uppercase tracking-[0.18em] text-violet-200">Note de conduite</div>
@@ -1960,7 +1948,7 @@ export default function ParentPage() {
         {selectedData.penalties.length ? (
           <div className="space-y-3">
             {selectedData.penalties.map((penalty) => (
-              <article key={penalty.id} className="rounded-[26px] border border-rose-100 bg-white p-4 shadow-sm">
+              <article key={penalty.id} className="rounded-2xl border border-rose-100 bg-white p-4 shadow-sm">
                 <div className="flex items-start gap-4">
                   <div className="grid h-11 w-11 place-items-center rounded-2xl bg-rose-50 text-rose-700"><Icon name="shield" size={21} /></div>
                   <div className="min-w-0 flex-1">
@@ -1995,16 +1983,18 @@ export default function ParentPage() {
     if (screen === "messages") return renderMessages();
     if (selectedKid?.parent_connect?.allowed === false) return <div><EmptyState icon="children" title="Abonnement Parent Connect" text={parentConnectMessage(selectedKid.parent_connect)} /><button type="button" onClick={() => void loadInitialData()} className="mx-auto mt-4 block rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white">Actualiser mon abonnement</button></div>;
     if (screen === "child") return renderChildDashboard();
+    if (screen === "bulletins") return renderBulletins();
+    if (selectedData.loading || selectedData.periodId !== selectedPeriod?.id) return <PageLoader label="Chargement du suivi…" />;
+    if (selectedData.error || selectedData.unavailable?.includes(screen) || (screen === "sanctions" && selectedData.unavailable?.includes("conduct"))) return <><EmptyState icon="wifi" title="Données indisponibles" text="Vérifiez votre connexion et réessayez." /><button type="button" onClick={() => selectedKid && loadChildData(selectedKid.id, true)} className="mx-auto mt-3 block rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white">Réessayer</button></>;
     if (screen === "absences") return renderAbsences();
     if (screen === "notes") return renderNotes();
     if (screen === "textbook") return renderTextbook();
-    if (screen === "bulletins") return renderBulletins();
     if (screen === "timetable") return renderTimetable();
     return renderSanctions();
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900">
+    <div className="min-h-screen bg-[#f5f7fa] text-slate-900">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200 bg-white md:flex">
         <div className="border-b border-slate-100 px-5 py-6">
           <div className="flex items-center gap-3">
@@ -2084,8 +2074,8 @@ export default function ParentPage() {
                 <Icon name="children" size={20} />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-black text-slate-950">Espace parent</div>
-                <div className="text-[11px] font-bold text-slate-400">Mon Cahier</div>
+                <div className="text-sm font-extrabold text-slate-950">Mon Cahier</div>
+                <div className="text-[11px] font-medium text-slate-600">Espace parent</div>
               </div>
             </div>
 
@@ -2107,7 +2097,7 @@ export default function ParentPage() {
           </div>
         ) : null}
 
-        <main className="mx-auto max-w-[1180px] px-4 pb-28 pt-5 sm:px-6 md:pb-10 md:pt-8 xl:px-8">
+        <main className="mx-auto max-w-[1180px] px-3 pb-24 pt-4 sm:px-6 md:pb-10 md:pt-6 xl:px-8">
           {renderScreen()}
         </main>
 
@@ -2120,8 +2110,8 @@ export default function ParentPage() {
                 type="button"
                 onClick={() => openPrimary(item.key)}
                 aria-current={active ? "page" : undefined}
-                className={`relative flex flex-col items-center gap-1 rounded-2xl px-1 py-2 text-[10px] font-black transition ${
-                  active ? "text-emerald-700" : "text-slate-400"
+                className={`relative flex flex-col items-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-semibold transition ${
+                  active ? "text-emerald-800" : "text-slate-600"
                 }`}
               >
                 <span
@@ -2130,13 +2120,13 @@ export default function ParentPage() {
                   }`}
                 />
                 <span
-                  className={`grid h-9 w-9 place-items-center rounded-2xl transition ${
+                  className={`grid h-8 w-8 place-items-center rounded-xl transition ${
                     active ? "bg-emerald-50 ring-1 ring-emerald-100" : "bg-transparent"
                   }`}
                 >
                   <Icon name={item.icon} size={20} />
                 </span>
-                <span className="max-w-[76px] truncate">{item.label}</span>
+                <span className="max-w-full truncate">{item.label}</span>
                 {item.badge ? (
                   <span className="absolute right-[14%] top-1 grid min-w-5 place-items-center rounded-full bg-rose-500 px-1 py-0.5 text-[9px] font-black text-white">
                     {item.badge > 9 ? "9+" : item.badge}
