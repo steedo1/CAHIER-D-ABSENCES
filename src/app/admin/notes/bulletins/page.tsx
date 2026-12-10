@@ -1,6 +1,7 @@
 // src/app/admin/notes/bulletins/page.tsx
 "use client";
 
+import { computeCouncilAppreciationText } from "@/lib/grades/council-appreciation";
 import { frenchComponentContribution } from "@/lib/grades/french-component-points";
 import type { DirectionStampImages } from "@/lib/bulletin-direction-stamp";
 
@@ -453,42 +454,6 @@ function clampTo20(value: number | null | undefined): number | null {
   return n;
 }
 
-function computeCouncilAppreciationText(
-  mentions: CouncilMentions,
-  generalAvg: number | null | undefined,
-  conductOn20: number | null | undefined
-): string {
-  const g =
-    generalAvg !== null && generalAvg !== undefined ? Number(generalAvg) : null;
-  const c =
-    conductOn20 !== null &&
-    conductOn20 !== undefined &&
-    Number.isFinite(conductOn20)
-      ? Number(conductOn20)
-      : null;
-
-  if (mentions.sanction === "blameConduct") return "Conduite très insuffisante.";
-  if (mentions.sanction === "warningConduct") return "Conduite à améliorer.";
-  if (mentions.sanction === "blameWork") return "Résultats très insuffisants.";
-  if (mentions.sanction === "warningWork") return "Résultats insuffisants.";
-
-  if (mentions.distinction === "excellence") return "Excellent travail.";
-  if (mentions.distinction === "honour") return "Très bon travail.";
-  if (mentions.distinction === "encouragement") return "Assez bon travail.";
-
-  if (g !== null && Number.isFinite(g)) {
-    if (g >= 10) return "Travail passable.";
-    return "Travail moyen.";
-  }
-
-  if (c !== null && Number.isFinite(c)) {
-    if (c >= 14) return "Conduite satisfaisante.";
-    if (c >= 10) return "Conduite correcte.";
-    return "Conduite à suivre.";
-  }
-
-  return "";
-}
 
 function isAutresGroupLabel(label?: string | null): boolean {
   if (!label) return false;
@@ -1712,7 +1677,7 @@ function StudentBulletinCard({
     : computeCouncilMentions(null, conductNoteOn20, isCscaSchool);
 
   const councilText = generalAvgHasValue
-    ? computeCouncilAppreciationText(mentions, item.general_avg, conductNoteOn20)
+    ? computeCouncilAppreciationText(item.general_avg)
     : "Conseil à compléter.";
 
   const tick = (checked: boolean) => (
