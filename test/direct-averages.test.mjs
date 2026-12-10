@@ -205,12 +205,20 @@ test('Moyennes directes : vraies routes, droits, trimestres, bulletins, conduite
     assert.equal((await routes.direct.POST(request('/direct',body(null,1,id)))).status,200);assert.equal(row.bonus,0.5);assert.equal(row.reason,null);
    }
   });
-  await t.test('bulletin trimestriel : dates incohérentes signalées sans perdre les moyennes',async()=>{
+  await t.test('bulletin trimestriel : la période officielle impose ses dates sans changer les résultats',async()=>{
     const ok=await routes.bulletin.GET(request(`/bulletin?class_id=${classroom}&from=2026-09-14&to=2026-12-04&grading_period_id=${period(1)}&export_light=1`));
     assert.equal(ok.status,200,await ok.clone().text());
+    const expected=await ok.json();
     const wrong=await routes.bulletin.GET(request(`/bulletin?class_id=${classroom}&from=2026-09-14&to=2026-11-30&grading_period_id=${period(1)}&export_light=1`));
-    assert.equal(wrong.status,409,await wrong.clone().text());
-    assert.match((await wrong.json()).error,/dates.*trimestre/i);
+    // Since the deployed period-integrity fix (#381), the selected official
+    // period takes precedence over dates supplied by the client.
+    assert.equal(wrong.status,200,await wrong.clone().text());
+    const canonical=await wrong.json();
+    assert.equal(canonical.period.id,period(1));
+    assert.equal(canonical.period.from,'2026-09-14');
+    assert.equal(canonical.period.to,'2026-12-04');
+    assert.deepEqual(canonical.period,expected.period);
+    assert.deepEqual(canonical.items,expected.items);
     const unknown=await routes.bulletin.GET(request(`/bulletin?class_id=${classroom}&from=2026-09-14&to=2026-12-04&grading_period_id=${randomUUID()}&export_light=1`));
     assert.equal(unknown.status,400,await unknown.clone().text());
   });
