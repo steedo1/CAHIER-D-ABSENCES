@@ -334,3 +334,25 @@ test("emplois du temps : une fiche de professeur monolingue garde son directeur 
     }
   }
 });
+
+
+test("Arabic certificates are bilingual, use both same-school directors and share visa images once per batch", () => {
+  const args = { cfg: { institution_name: "École franco-arabe", settings_json: settings },
+    academicYear: "2026-2027", rows: students.map(row => ({ ...row, full_name_ar: "اسم التلميذ" })),
+    fallbackClassLabel: "CM1", classEducationTypes: new Map(), selectedEducationType: "general_secondary" };
+  const visuals = { french: { stamp: "data:image/png;base64,AAAA", signature: "data:image/png;base64,BBBB" },
+    arabic: { stamp: "data:image/png;base64,CCCC", signature: "data:image/png;base64,DDDD" } };
+  const html = generateActualAttestationHtml({ ...args, arabicSelection: true, attestationVisuals: visuals });
+  assert.equal((html.match(/class="page bilingual-attestation"/g) || []).length, 2);
+  assert.equal((html.match(/شهادة المواظبة المدرسية/g) || []).length, 2);
+  assert.equal((html.match(/اسم التلميذ/g) || []).length, 2);
+  assert.equal((html.match(/data-visa="french-signature"/g) || []).length, 2);
+  assert.equal((html.match(/data-visa="arabic-signature"/g) || []).length, 2);
+  assert.equal((html.match(/data:image\/png;base64,BBBB/g) || []).length, 1);
+  assert.equal((html.match(/data:image\/png;base64,DDDD/g) || []).length, 1);
+  assert.doesNotMatch(generateActualAttestationHtml(args), /class="page bilingual-attestation"|data-visa="/);
+  assert.doesNotMatch(generateActualAttestationHtml({ ...args, cfg: { settings_json: {} }, arabicSelection: true }), /class="page bilingual-attestation"/);
+  const unsigned = generateActualAttestationHtml({ ...args, arabicSelection: true });
+  assert.match(unsigned, /شهادة المواظبة المدرسية/);
+  assert.doesNotMatch(unsigned, /data-visa="/);
+});
