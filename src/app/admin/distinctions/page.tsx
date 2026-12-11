@@ -362,10 +362,14 @@ function StatusBadge({ status }: { status: Candidate["status"] }) {
 
 function StudentPortrait({ candidate, size = "large" }: { candidate: Candidate; size?: "small" | "large" }) {
   const classes = size === "large" ? "h-36 w-28" : "h-24 w-20";
-  return candidate.photo_url ? (
+  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+  return candidate.photo_url && failedPhoto !== candidate.photo_url ? (
     <img
       src={candidate.photo_url}
       alt={candidate.full_name}
+      loading="eager"
+      decoding="async"
+      onError={() => setFailedPhoto(candidate.photo_url || null)}
       className={`${classes} rounded-2xl border-4 border-white object-cover shadow-xl ring-1 ring-slate-300`}
     />
   ) : (
@@ -444,7 +448,7 @@ function CertificateFrame({
       <div className="relative z-10 flex h-full flex-col">
         <OfficialHeader institution={institution} />
 
-        <div className="mt-6 text-center">
+        <div className="certificate-heading mt-6 text-center">
           <div className="inline-flex items-center gap-3 rounded-full border border-amber-300 bg-amber-50 px-5 py-2 text-xs font-black uppercase tracking-[0.28em] text-amber-900">
             <Sparkles className="h-4 w-4" /> Distinction scolaire <Sparkles className="h-4 w-4" />
           </div>
@@ -455,7 +459,7 @@ function CertificateFrame({
           <p className="mt-3 text-lg font-bold text-amber-800">{distinctionLabel}</p>
         </div>
 
-        <div className="mt-7 grid grid-cols-[auto_1fr_auto] items-center gap-7 rounded-[32px] border border-amber-200 bg-white/80 px-7 py-6 shadow-sm">
+        <div className="certificate-identity mt-7 grid grid-cols-[auto_1fr_auto] items-center gap-7 rounded-[32px] border border-amber-200 bg-white/80 px-7 py-6 shadow-sm">
           <StudentPortrait candidate={candidate} />
           <div className="text-center">
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">Décerné à</p>
@@ -465,7 +469,7 @@ function CertificateFrame({
               {mode === "individual" ? "En reconnaissance de ses résultats, de sa conduite exemplaire et de son engagement constant au cours de la période." : "En reconnaissance de ses résultats académiques et de son classement au cours de la période."}
             </p>
           </div>
-          <div className="grid h-32 w-32 place-items-center rounded-full border-[7px] border-double border-amber-600 bg-gradient-to-br from-amber-50 to-amber-100 text-center shadow-lg">
+          <div className="certificate-score grid h-32 w-32 place-items-center rounded-full border-[7px] border-double border-amber-600 bg-gradient-to-br from-amber-50 to-amber-100 text-center shadow-lg">
             <div>
               <Crown className="mx-auto h-8 w-8 text-amber-700" />
               <div className="mt-1 text-2xl font-black text-slate-950">{formatAverage(displayedAverage)}</div>
@@ -474,13 +478,13 @@ function CertificateFrame({
           </div>
         </div>
 
-        <div className="mt-6 grid grid-cols-3 gap-4">
+        <div className="certificate-metrics mt-6 grid grid-cols-3 gap-4">
           <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-center">
             <div className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-500">Conduite</div>
             <div className="mt-1 text-xl font-black text-slate-950">{formatAverage(candidate.conduct_avg)} / 20</div>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-center">
-            <div className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-500">{mode === "individual" ? "Rang académique" : "Rang du palmarès"}</div>
+            <div className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-500">Rang</div>
             <div className="mt-1 text-xl font-black text-slate-950">{mode === "individual" ? (candidate.official_rank ? `${candidate.official_rank}${candidate.official_rank === 1 ? "er" : "e"}` : "—") : (candidate.honour_rank ? `${candidate.honour_rank}${candidate.honour_rank === 1 ? "er" : "e"}` : "—")}</div>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-center">
@@ -489,7 +493,7 @@ function CertificateFrame({
           </div>
         </div>
 
-        <div className="mt-auto grid grid-cols-[1fr_auto_1fr] items-end gap-7 pt-7 text-center">
+        <div className="certificate-signatures mt-auto grid grid-cols-[1fr_auto_1fr] items-end gap-7 pt-7 text-center">
           <div>
             <div className="mx-auto h-16 w-44 border-b border-slate-500" />
             <p className="mt-2 text-xs font-black uppercase tracking-wide">Le professeur principal</p>
@@ -518,7 +522,7 @@ function CertificateFrame({
           </div>
         </div>
 
-        <div className="mt-7 flex items-center justify-between border-t border-amber-300 pt-3 text-[10px] font-semibold text-slate-500">
+        <div className="certificate-footer mt-7 flex items-center justify-between border-t border-amber-300 pt-3 text-[10px] font-semibold text-slate-500">
           <span>Année scolaire {academicYear}</span>
           <span>www.mon-cahier.com</span>
           <span>Édité le {new Intl.DateTimeFormat("fr-FR").format(new Date())}</span>
@@ -1098,7 +1102,7 @@ export default function DistinctionsStudentsPage() {
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     if (document.fonts) await document.fonts.ready;
     const images = Array.from(document.querySelectorAll<HTMLImageElement>(".distinctions-print-zone img"));
-    await Promise.race([Promise.allSettled(images.map((img) => img.decode())), new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
+    await Promise.race([Promise.allSettled(images.map((img) => img.decode())), new Promise<void>((resolve) => setTimeout(resolve, 8000))]);
     // La zone imprimable est isolée du shell et de ses hauteurs de page.
     document.body.classList.add("distinctions-printing");
     try {
@@ -1123,15 +1127,33 @@ export default function DistinctionsStudentsPage() {
     <main className="min-h-screen bg-slate-50 px-4 py-6 lg:px-8">
       <style jsx global>{`
         .distinctions-print-zone { display: none; }
-        .certificate-sheet { width: 210mm; min-height: 297mm; }
+        .certificate-sheet { width: 297mm; min-height: 210mm; }
+        .certificate-sheet .official-header img { width: 17mm; height: 17mm; }
+        .certificate-heading { margin-top: 3mm; }
+        .certificate-heading h1 { font-size: 30px; line-height: 1.15; margin-top: 2mm; }
+        .certificate-heading > div:first-child { padding-top: 1mm; padding-bottom: 1mm; }
+        .certificate-heading > div:nth-of-type(2), .certificate-heading > p { margin-top: 1mm; }
+        .certificate-identity { margin-top: 3mm; padding: 3mm 5mm; gap: 5mm; }
+        .certificate-identity h2 { font-size: 28px; line-height: 1.15; overflow-wrap: anywhere; }
+        .certificate-identity p { margin-top: 1mm; }
+        .certificate-identity > img, .certificate-identity > div:first-child { width: 22mm; height: 28mm; }
+        .certificate-score { width: 28mm; height: 28mm; }
+        .certificate-metrics { margin-top: 3mm; gap: 3mm; }
+        .certificate-metrics > div { padding: 2mm; }
+        .certificate-signatures { margin-top: auto; padding-top: 3mm; }
+        .certificate-signatures > div:first-child > div, .certificate-signatures > div:last-child > div:first-child { height: 10mm; }
+        .certificate-signatures > div:last-child > div:first-child { width: 100%; line-height: 1.1; font-size: 17px; }
+        .certificate-signatures img, .certificate-signatures > div:nth-child(2) > div { width: 17mm; height: 17mm; }
+        .certificate-footer { margin-top: 2mm; padding-top: 1mm; }
+        .podium-portrait > img, .podium-portrait > div { width: 20mm; height: 25mm; }
         .podium-sheet { width: 297mm; min-height: 210mm; }
         .podium-sheet .official-header img { width: 16mm; height: 16mm; }
-        .podium-card img[alt]:not([alt="QR de vérification"]) { height: 18mm; width: 15mm; }
+        .podium-card img[alt]:not([alt="QR de vérification"]) { height: 25mm; width: 20mm; }
         .podium-first { border-color: #d7a20c; transform: translateY(-12px); }
         .podium-second { border-color: #94a3b8; }
         .podium-third { border-color: #b87333; }
         @media print {
-          @page { size: A4 ${printLayout === "podium" && mode !== "individual" ? "landscape" : "portrait"}; margin: 5mm; }
+          @page { size: A4 landscape; margin: 5mm; }
           html, body {
             margin: 0 !important; padding: 0 !important; height: auto !important;
             min-height: 0 !important; overflow: visible !important; background: white !important;
@@ -1149,7 +1171,11 @@ export default function DistinctionsStudentsPage() {
             break-inside: avoid; page-break-inside: avoid; break-after: auto; page-break-after: auto;
           }
           .distinctions-print-zone .print-sheet + .print-sheet { break-before: page; page-break-before: always; }
-          .distinctions-print-zone .certificate-sheet { max-width: 198mm; min-height: 278mm; padding: 10mm; }
+          .distinctions-print-zone .certificate-sheet { max-width: 285mm; min-height: 0; padding: 10mm; }
+          .distinctions-print-zone .certificate-sheet > .relative { height: auto !important; min-height: 0; }
+          .distinctions-print-zone .certificate-signatures { margin-top: 3mm; }
+          .distinctions-print-zone .certificate-sheet .official-header { gap: 2mm; font-size: 10px; }
+          .distinctions-print-zone .certificate-sheet .official-header > div > .mt-3 { margin-top: 1mm; }
           /* A4 paysage: 287 x 200 mm utiles. Garder une marge verticale
              pour Chrome Android, qui peut réduire la feuille à la largeur
              du papier portrait choisi dans son dialogue natif. */
@@ -1169,7 +1195,7 @@ export default function DistinctionsStudentsPage() {
           .distinctions-print-zone .podium-card h3 { overflow-wrap: anywhere; font-size: 15px; line-height: 1.15; margin-top: 1mm; }
           .distinctions-print-zone .podium-card > svg { width: 6mm; height: 6mm; margin-top: 0; }
           .distinctions-print-zone .podium-portrait > img,
-          .distinctions-print-zone .podium-portrait > div { width: 15mm; height: 18mm; box-shadow: none; }
+          .distinctions-print-zone .podium-portrait > div { width: 20mm; height: 25mm; box-shadow: none; }
           .distinctions-print-zone .podium-card > .mt-2 { margin-top: 1mm; }
           .distinctions-print-zone .podium-card > .grid > div { padding-top: 1mm; padding-bottom: 1mm; }
           .distinctions-print-zone .podium-grid { gap: 3mm; margin-top: 5mm; }
@@ -1344,7 +1370,7 @@ export default function DistinctionsStudentsPage() {
             <section className="mt-6 rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex items-center gap-3"><FileClock className="h-5 w-5 text-amber-700" /><div><h2 className="font-black text-slate-950">Aperçu d’impression</h2><p className="text-xs text-slate-500">Chaque élève distingué reçoit un carton individuel. Le Top 3 est calculé par promotion (et série pédagogique lorsqu’elle est renseignée). Les distinctions scientifiques et littéraires restent calculées par classe.</p></div></div>
               <div className="mt-5 overflow-auto rounded-2xl bg-slate-200 p-4">
-                <div className="origin-top-left scale-[0.48] lg:scale-[0.58]" style={{ width: "210mm", height: "150mm" }}>
+                <div className="origin-top-left scale-[0.48] lg:scale-[0.58]" style={{ width: "297mm", height: "125mm" }}>
                   {winners[0] ? (
                     <CertificateFrame
                       institution={institution}
