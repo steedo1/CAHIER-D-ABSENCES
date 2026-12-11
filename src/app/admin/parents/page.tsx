@@ -949,11 +949,12 @@ function buildAttestationHtml(args: {
   `;
 }
 
-function openPrintDocument(html: string) {
+function openPrintDocument(html: string, reservedWindow?: Window | null) {
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
 
-  const win = window.open(url, "_blank");
+  const win = reservedWindow || window.open(url, "_blank");
+  if (reservedWindow) reservedWindow.location.href = url;
   if (!win) {
     URL.revokeObjectURL(url);
     throw new Error(
@@ -1039,6 +1040,18 @@ export default function AdminStudentsByClassPage() {
 
   const [loading, setLoading] = useState(true);
   const [docsLoading, setDocsLoading] = useState(false);
+  const [attestationVisaEnabled, setAttestationVisaEnabled] = useState<boolean | null>(null);
+  const [attestationVisaSaving, setAttestationVisaSaving] = useState(false);
+  const bilingualAttestationSchool = cfg.settings_json != null && isBilingualSchool(parseSchoolCyclesSettings(cfg.settings_json));
+  useEffect(() => {
+    setAttestationVisaEnabled(null);
+    if (!bilingualAttestationSchool) return;
+    const controller = new AbortController();
+    fetch("/api/admin/institution/attestation-direction-visuals", { cache: "no-store", signal: controller.signal })
+      .then(async res => { if (res.ok) { const data = await res.json(); if (!controller.signal.aborted) setAttestationVisaEnabled(data.enabled === true); } })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [bilingualAttestationSchool, cfg.settings_json]);
   const [dobExporting, setDobExporting] = useState(false);
   const [authErr, setAuthErr] = useState(false);
   const [role, setRole] = useState<string | null | undefined>(undefined);
@@ -1696,6 +1709,20 @@ export default function AdminStudentsByClassPage() {
     } catch {}
   }
 
+  async function toggleAttestationVisas() {
+    if (attestationVisaEnabled === null || attestationVisaSaving) return;
+    const enabled = !attestationVisaEnabled;
+    if (enabled && !window.confirm("Confirmez-vous que les deux directeurs ont autorisé l’utilisation de leurs signatures et cachets sur les attestations de fréquentation arabes ?")) return;
+    setAttestationVisaSaving(true);
+    try {
+      const res = await fetch("/api/admin/institution/attestation-direction-visuals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled, confirmedByDirectors: enabled }) });
+      if (!res.ok) throw Error("Impossible de modifier l’autorisation des visas.");
+      setAttestationVisaEnabled(enabled);
+      setMsg(enabled ? "Visas numériques autorisés pour les attestations arabes." : "Visas numériques désactivés.");
+    } catch (error) { setMsg(error instanceof Error ? error.message : "Erreur de configuration."); }
+    finally { setAttestationVisaSaving(false); }
+  }
+
   async function generateAttestations(rows: StudentRow[], label: string) {
     if (!rows.length) {
       setMsg(`Aucun eleve pour ${label}.`);
@@ -1704,9 +1731,27 @@ export default function AdminStudentsByClassPage() {
 
     setDocsLoading(true);
     setMsg(null);
-
+    let reservedWindow: Window | null = null;
+    let warning = "";
     try {
       const cls = classes.find((c) => c.id === classId);
+      const arabicSelection = isArabicClassSelection && selectedTracks?.length === 1 && selectedTracks[0] === "arabic";
+      const arabicClassIds = new Set(Object.entries(classPrograms || {}).filter(([, policy]) => policy.tracks.length === 1 && policy.tracks[0] === "arabic").map(([id]) => id));
+      let attestationVisuals: Parameters<typeof buildAttestationHtml>[0]["attestationVisuals"];
+      if (bilingualAttestationSchool && (arabicSelection || rows.some(row => arabicClassIds.has(row.class_id || "")))) {
+        reservedWindow = window.open("about:blank", "_blank");
+        if (!reservedWindow) throw Error("Impossible d’ouvrir la fenêtre d’impression.");
+        try {
+          const response = await fetch("/api/admin/institution/attestation-direction-visuals?images=1", { cache: "no-store" });
+          if (response.ok) {
+            const data = await response.json();
+            if (data.enabled) {
+              attestationVisuals = data.visuals;
+              if (!attestationVisuals?.french?.signature || !attestationVisuals?.arabic?.signature || !attestationVisuals?.french?.stamp || !attestationVisuals?.arabic?.stamp) warning = " Certains visas sont manquants : signature manuelle nécessaire.";
+            } else warning = " Visas numériques non autorisés : signature manuelle nécessaire.";
+          } else warning = " Visas numériques indisponibles : signature manuelle nécessaire.";
+        } catch { warning = " Visas numériques indisponibles : signature manuelle nécessaire."; }
+      }
 
       const html = buildAttestationHtml({
         cfg,
@@ -1717,18 +1762,20 @@ export default function AdminStudentsByClassPage() {
           classes.map((studentClass) => [studentClass.id, normalizeClassEducationType(studentClass)]),
         ),
         selectedEducationType: educationScope.educationType,
-        arabicSelection: isArabicClassSelection && selectedTracks?.length === 1 && selectedTracks[0] === "arabic",
-        arabicClassIds: new Set(Object.entries(classPrograms || {}).filter(([, policy]) => policy.tracks.length === 1 && policy.tracks[0] === "arabic").map(([id]) => id)),
+        arabicSelection,
+        arabicClassIds,
+        attestationVisuals,
       });
 
-      openPrintDocument(html);
+      openPrintDocument(html, reservedWindow);
 
       setMsg(
         `${rows.length} attestation${rows.length > 1 ? "s" : ""} prete${
           rows.length > 1 ? "s" : ""
-        } a imprimer`
+        } a imprimer${warning}`
       );
     } catch (e: any) {
+      reservedWindow?.close();
       setMsg(e?.message || "Impossible de generer les attestations");
     } finally {
       setDocsLoading(false);
@@ -2087,6 +2134,11 @@ export default function AdminStudentsByClassPage() {
             >
               Attestations (tous)
             </Button>
+            {bilingualAttestationSchool && attestationVisaEnabled !== null && (
+              <Button tone="white" onClick={toggleAttestationVisas} disabled={attestationVisaSaving || docsLoading}>
+                {attestationVisaEnabled ? "Désactiver les visas arabes" : "Autoriser les visas arabes"}
+              </Button>
+            )}
 
             {selectedStudents.length > 0 ? (
               <Button tone="white" onClick={clearSelection} disabled={docsLoading}>
