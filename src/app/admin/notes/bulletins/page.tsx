@@ -1857,7 +1857,7 @@ function StudentBulletinCard({
             {excludedFromTermAverage ? "—" : hasAvg ? formatNumber(moyCoeff) : "—"}
           </td>
           <td className="bdr px-1 py-[1px] text-center">{notFollowed ? "—" : subjectRankLabel}</td>
-          <td className="bdr px-1 py-[1px]">{notFollowed ? "" : appreciationLabel}</td>
+          <td className="bdr px-1 py-[1px] subject-appreciation">{notFollowed ? "" : appreciationLabel}</td>
           <td className="bdr px-1 py-[1px]">{subjectTeacher}</td>
           <td className="bdr p-0 align-middle sig-cell">
             {renderSignatureLine(signaturePng)}
@@ -2241,7 +2241,7 @@ function StudentBulletinCard({
                 <td className="bdr px-1 py-[1px] text-center">—</td>
                 <td className="bdr px-1 py-[1px] text-center">—</td>
                 <td className="bdr px-1 py-[1px] text-center">—</td>
-                <td className="bdr px-1 py-[1px]">{cscaDisciplineAverage !== null ? computeSubjectAppreciation(cscaDisciplineAverage) : "Non classé"}</td>
+                <td className="bdr px-1 py-[1px] subject-appreciation">{cscaDisciplineAverage !== null ? computeSubjectAppreciation(cscaDisciplineAverage) : "Non classé"}</td>
                 <td className="bdr px-1 py-[1px]">{conductResponsibleName || ""}</td>
                 <td className="bdr p-0 align-middle sig-cell" />
               </tr>
@@ -2476,7 +2476,7 @@ function StudentBulletinCard({
           <div className="bdr visa-card head-visa-card flex min-h-[150px] flex-1 flex-col justify-between p-1">
             <div className="font-semibold text-[9px]">{headVisaLabel}</div>
             <div className="flex-1 flex items-center justify-center py-1">
-              {directionStampPng && <img src={directionStampPng} alt="Cachet et signature de la direction" className="max-h-[98px] max-w-[96%] object-contain" />}
+              {directionStampPng && <img src={directionStampPng} alt="Cachet et signature de la direction" className="direction-stamp-img max-h-[102px] max-w-[96%] object-contain" />}
             </div>
             {institution?.institution_head_name && (
               <div className="pb-1 text-center text-[9px]">
@@ -3750,6 +3750,11 @@ export default function BulletinsPage() {
         .bulletin-sheet .reference-council-layout .visa-card { min-height: 100px; }
         .bulletin-sheet .reference-council-layout .visa-card > div:first-child { min-height: 0; }
         .bulletin-sheet .reference-council-layout .visa-card img { max-height: 80px; }
+        /* Agrandir uniquement le cachet signé de la direction, sans modifier son contenu. */
+        .bulletin-sheet .reference-council-layout .head-visa-card .direction-stamp-img {
+          max-height: 102px; max-width: 96%; width: auto; height: auto; object-fit: contain;
+        }
+        .bulletin-sheet .head-visa-card:has(.direction-stamp-img) > div:nth-child(2) { padding-top: 0; padding-bottom: 0; }
         .bulletin-sheet .council-appreciation { min-height: 0; height: 44px; }
         .bulletin-sheet .sig-box:not(:has(img)) { height: 18px; }
         .bulletin-sheet .sig-box:not(:has(img)) .sig-ink { height: 16px; }
@@ -3807,7 +3812,7 @@ export default function BulletinsPage() {
           width: 19px; height: 19px; flex-basis: 19px; color: #a8dff7;
         }
         .bulletin-sheet .council-appreciation > div {
-          font-size: 15px !important; font-weight: 800; font-style: italic;
+          font-size: 18px !important; font-weight: 800; font-style: italic; line-height: 1.12; overflow-wrap: anywhere;
         }
         .bulletin-sheet .visa-card > div:first-child,
         .bulletin-sheet .visa-card > div:first-child > div:first-child {
@@ -3827,6 +3832,10 @@ export default function BulletinsPage() {
         .bulletin-sheet .student-identity .reference-field-icon { width: 14px; height: 14px; vertical-align: -3px; }
         .bulletin-sheet .reference-identity-grid > .student-photo-box { border: 2px solid #438fbc; outline: 1px solid #b3d9ec; outline-offset: -4px; }
         .bulletin-sheet .discipline-head th { font-weight: 800; }
+        .bulletin-sheet .discipline-table .subject-appreciation,
+        .bulletin-sheet .discipline-table .submatter-appreciation {
+          font-size: 12.5px !important; line-height: 1.12 !important;
+        }
 
       `}</style>
 
