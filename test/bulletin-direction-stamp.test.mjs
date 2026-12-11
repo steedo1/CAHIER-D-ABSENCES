@@ -211,3 +211,46 @@ test("EPC combines each direction seal with its own separately stored signature 
     assert.equal(disabledInk.stamps[slot], `data:image/png;base64,${original.toString("base64")}`);
   }
 });
+
+
+test("Arabic attestation visas require independent authorization, stay isolated and do not change bulletin policy", async () => {
+  const db = schoolCardFixture(2, true);
+  const endpoint = "src/app/api/admin/institution/attestation-direction-visuals/route.ts";
+  const url = "/api/admin/institution/attestation-direction-visuals";
+  const api = db.admin(endpoint);
+  const setup = await db.admin(schoolCardSettings).PUT(request("/api/admin/school-cards/settings",
+    { revision: 0, enabled: true, automaticSignature: true }, "PUT"));
+  assert.equal(setup.status, 200);
+  const config = db.tables.school_card_settings[0].configuration;
+  for (const slot of ["french", "arabic"]) {
+    for (const kind of ["stamps", "signatures"]) {
+      const file = `school-cards/${db.legacyId}/${slot}/${kind}/test/processed.png`;
+      config[kind] ||= {};
+      config[kind][slot] = { original: file, processed: file, updatedAt: new Date().toISOString() };
+      db.files.set(file, png);
+    }
+  }
+  assert.deepEqual((await (await api.GET(request(url + "?images=1"))).json()).visuals, {});
+  assert.equal((await api.POST(request(url, { enabled: true }))).status, 400);
+  assert.equal((await api.POST(request(url, { enabled: true, confirmedByDirectors: true }, "POST", { origin: "https://attacker.invalid" }))).status, 403);
+  const teacher = db.addActor("teacher");
+  assert.equal((await db.load(teacher)(endpoint).GET(request(url + "?images=1"))).status, 403);
+  assert.equal((await api.POST(request(url, { enabled: true, confirmedByDirectors: true }))).status, 200);
+  const active = await (await api.GET(request(url + "?images=1"))).json();
+  assert.equal(active.enabled, true);
+  assert.equal(Object.keys(active.visuals).length, 2);
+  for (const slot of ["french", "arabic"]) {
+    assert.match(active.visuals[slot].signature, /^data:image\/png;base64,/);
+    assert.match(active.visuals[slot].stamp, /^data:image\/png;base64,/);
+  }
+  assert.doesNotMatch(JSON.stringify(active), /school-cards\//);
+  assert.equal(db.tables.school_card_settings[0].configuration.documentPolicies.bulletins, false);
+  const revision = db.tables.school_card_settings[0].revision;
+  await db.admin(schoolCardSettings).PUT(request("/api/admin/school-cards/settings",
+    { revision, enabled: true, automaticSignature: false }, "PUT"));
+  assert.equal(db.tables.school_card_settings[0].configuration.documentPolicies.attestations, true);
+  assert.equal((await api.POST(request(url, { enabled: false }))).status, 200);
+  assert.deepEqual((await (await api.GET(request(url + "?images=1"))).json()).visuals, {});
+  const ordinary = schoolCardFixture(1, false);
+  assert.equal((await ordinary.admin(endpoint).GET(request(url))).status, 403);
+});

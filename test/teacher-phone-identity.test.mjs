@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import ts from "typescript";
+import * as productionNexa from "../src/lib/production-nexa.ts";
 
 function load(path, imports = {}) {
   const source = fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -70,7 +71,7 @@ function fixture({ duplicate = true, canonicalPassword = "correct", profileError
   } } };
   const login = load("src/app/api/auth/login/route.ts", {
     "next/server": server,
-    "@/lib/production-nexa": load("src/lib/production-nexa.ts"),
+    "@/lib/production-nexa": productionNexa,
     "@/lib/server/production-nexa": { readProductionAccount: () => assert.fail("teacher login must not read a production account") },
     "@/lib/phone-login": phones,
     "@/lib/supabaseAdmin": { getSupabaseServiceClient: () => service },

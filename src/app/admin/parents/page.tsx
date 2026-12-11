@@ -256,6 +256,9 @@ function buildAttestationHtml(args: {
   fallbackClassLabel?: string;
   classEducationTypes: ReadonlyMap<string, string>;
   selectedEducationType: EducationScopeValue["educationType"];
+  arabicSelection?: boolean;
+  arabicClassIds?: ReadonlySet<string>;
+  attestationVisuals?: Partial<Record<"french" | "arabic", { stamp?: string; signature?: string }>>;
 }) {
   const { cfg, academicYear, rows, fallbackClassLabel, classEducationTypes, selectedEducationType } = args;
 
@@ -310,6 +313,14 @@ function buildAttestationHtml(args: {
        <strong>${escapeHtml(signatories[0].title)}</strong> du <strong>${escapeHtml(institutionName)}</strong>, atteste que l'élève :`;
   const logoUrl = (cfg.institution_logo_url || "").trim();
 
+  const visaSources: Record<string, string> = {};
+  for (const slot of ["french", "arabic"] as const) {
+    for (const kind of ["stamp", "signature"] as const) {
+      const value = args.attestationVisuals?.[slot]?.[kind];
+      if (typeof value === "string" && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(value)) visaSources[slot + "-" + kind] = value;
+    }
+  }
+
   const pages = rows.map((student, idx) => {
     // Dans un établissement mixte, on utilise le type de la classe de l'élève
     // plutôt que celui de l'établissement ou d'un filtre global.
@@ -356,8 +367,15 @@ function buildAttestationHtml(args: {
       classLabel
     ).toUpperCase()}-${String(idx + 1).padStart(4, "0")}`;
 
+    const bilingual = dualSignatures && (args.arabicSelection === true || args.arabicClassIds?.has(student.class_id || ""));
+    const ar = (text: string) => `<span class="ar-label" lang="ar" dir="rtl">${text}</span>`;
+    const label = (fr: string, arabic: string) => bilingual ? `${ar(arabic)} ${fr}` : fr;
+    const visual = (slot: "french" | "arabic") =>
+      (["stamp", "signature"] as const).map(kind => slot + "-" + kind)
+        .filter(key => !!visaSources[key])
+        .map(key => '<img class="attestation-visa" data-visa="' + key + '" alt="Visa de direction" />').join("");
     return `
-      <section class="page">
+      <section class="page${bilingual ? " bilingual-attestation" : ""}">
         <div class="sheet">
           <div class="sheet-border"></div>
 
@@ -419,9 +437,11 @@ function buildAttestationHtml(args: {
           <main class="content">
             <div class="title-wrap">
               <div class="doc-ref">Ref. : ${escapeHtml(ref)}</div>
+              ${bilingual ? `<div class="ar-title" lang="ar" dir="rtl">شهادة المواظبة المدرسية</div>` : ""}
               <h1>ATTESTATION DE FREQUENTATION</h1>
             </div>
 
+            ${bilingual ? `<p class="arabic-body" lang="ar" dir="rtl">نشهد نحن مديري الدراسات بالمؤسسة بأن التلميذ المذكور أدناه مسجل بصفة رسمية ويتابع دراسته بانتظام.</p>` : ""}
             <p class="body">
               ${introduction}
             </p>
@@ -430,33 +450,33 @@ function buildAttestationHtml(args: {
               <div class="student-main">
                 <div class="student-left">
                   <div class="row">
-                    <span class="label">Nom et prénoms</span>
-                    <span class="value">${escapeHtml(studentOfficialName(student))}</span>
+                    <span class="label">${label("Nom et prénoms", "الاسم الكامل")}</span>
+                    <span class="value">${escapeHtml(studentOfficialName(student))}${bilingual && student.full_name_ar?.trim() ? `<span class="ar-name" lang="ar" dir="rtl">${escapeHtml(student.full_name_ar)}</span>` : ""}</span>
                   </div>
                   <div class="row">
-                    <span class="label">Matricule</span>
+                    <span class="label">${label("Matricule", "رقم التسجيل")}</span>
                     <span class="value">${escapeHtml(student.matricule || "-")}</span>
                   </div>
                   <div class="row">
-                    <span class="label">Classe</span>
+                    <span class="label">${label("Classe", "القسم")}</span>
                     <span class="value">${escapeHtml(classLabel)}</span>
                   </div>
                   <div class="row">
-                    <span class="label">Année scolaire</span>
+                    <span class="label">${label("Année scolaire", "السنة الدراسية")}</span>
                     <span class="value">${escapeHtml(academicYear)}</span>
                   </div>
                   <div class="row">
-                    <span class="label">Date de naissance</span>
+                    <span class="label">${label("Date de naissance", "تاريخ الميلاد")}</span>
                     <span class="value">${escapeHtml(birthDateLabel)}</span>
                   </div>
                   <div class="row">
-                    <span class="label">Lieu de naissance</span>
+                    <span class="label">${label("Lieu de naissance", "مكان الميلاد")}</span>
                     <span class="value">${escapeHtml(birthPlaceLabel)}</span>
                   </div>
                   ${
                     parentNames
                       ? `<div class="row">
-                    <span class="label">Parent(s) / tuteur(s)</span>
+                    <span class="label">${label("Parent(s) / tuteur(s)", "ولي الأمر")}</span>
                     <span class="value">${escapeHtml(parentNames)}</span>
                   </div>`
                       : ""
@@ -473,6 +493,7 @@ function buildAttestationHtml(args: {
               </div>
             </div>
 
+            ${bilingual ? `<p class="arabic-body" lang="ar" dir="rtl">يتابع دراسته خلال السنة الدراسية المذكورة أعلاه${student.is_scholarship === true ? " بصفته مستفيدا من منحة دراسية" : student.is_scholarship === false ? " دون منحة دراسية" : ""}.</p>` : ""}
             <p class="body justified">
               est régulièrement inscrit(e) dans notre établissement et y suit
               effectivement les cours en qualité de <strong>${escapeHtml(
@@ -480,6 +501,7 @@ function buildAttestationHtml(args: {
               )}</strong> au titre de l'année scolaire susmentionnée.
             </p>
 
+            ${bilingual ? `<p class="arabic-body" lang="ar" dir="rtl">سُلّمت هذه الشهادة للمعني بالأمر للإدلاء بها عند الحاجة.</p>` : ""}
             <p class="body justified">
               La présente attestation lui est delivrée pour servir et valoir ce que
               de droit.
@@ -487,11 +509,12 @@ function buildAttestationHtml(args: {
 
             <div class="signature-wrap${dualSignatures ? " signature-wrap-dual" : ""}">
               ${dualSignatures ? `<div class="signature-date">Fait à ${escapeHtml(place)} le ${escapeHtml(today)}</div>` : ""}
-              ${signatories.map(signer => `<div class="signature-box">
+              ${signatories.map((signer, index) => `<div class="signature-box">
                 ${dualSignatures ? "" : `<div>Fait à ${escapeHtml(place)} le ${escapeHtml(today)}</div>`}
                 <div class="signature-title">${escapeHtml(signer.signatureTitle)}</div>
                 ${signer.teachingLabel ? `<div class="signature-teaching">${escapeHtml(signer.teachingLabel)}</div>` : ""}
-                <div class="signature-space"></div>
+                ${bilingual ? `<div lang="ar" dir="rtl">${index === 0 ? "مدير الدراسات الفرنسية" : "مدير الدراسات العربية"}</div>` : ""}
+                <div class="signature-space">${bilingual ? visual(index === 0 ? "french" : "arabic") : ""}</div>
                 <div class="signature-name">${escapeHtml(signer.name)}</div>
               </div>`).join("")}
             </div>
@@ -846,6 +869,22 @@ function buildAttestationHtml(args: {
       white-space: nowrap;
     }
 
+    .bilingual-attestation .sheet { padding-top: 11mm; }
+    .bilingual-attestation .republic { margin-bottom: 3mm; }
+    .bilingual-attestation .institution-row { margin-bottom: 2mm; }
+    .bilingual-attestation .content { margin-top: 1mm; }
+    .bilingual-attestation .title-wrap { margin-bottom: 3mm; }
+    .bilingual-attestation .body { font-size: 12px; line-height: 1.35; margin-bottom: 2mm; }
+    .bilingual-attestation .student-box { margin: 1mm 0 2mm; padding: 4px 8px; }
+    .bilingual-attestation .student-box .row { grid-template-columns: 58mm 1fr; font-size: 12px; padding: 2px 0; }
+    .ar-title, .arabic-body, .ar-label, .ar-name { font-family: Arial, "Times New Roman", serif; }
+    .ar-title { font-size: 23px; font-weight: bold; margin-bottom: 2px; }
+    .arabic-body { font-size: 15px; line-height: 1.35; margin: 0 0 1mm; text-align: right; }
+    .ar-label { display: block; font-size: 12px; }
+    .ar-name { display: block; text-align: right; }
+    .bilingual-attestation .signature-wrap { padding-top: 1mm; }
+    .bilingual-attestation .signature-space { display: flex; justify-content: center; align-items: center; gap: 2mm; height: 22mm; }
+    .attestation-visa { max-width: 45%; max-height: 21mm; object-fit: contain; }
     @media print {
       body {
         padding: 0;
@@ -865,6 +904,8 @@ function buildAttestationHtml(args: {
       // One inline source per print batch, shared by every certificate image.
       // No Render image route, remote request or Supabase object is required.
       var nationalEmblemSource = ${JSON.stringify(nationalEmblem || "")};
+      var visaSources = ${JSON.stringify(visaSources)};
+      document.querySelectorAll(".attestation-visa").forEach(function (img) { img.src = visaSources[img.dataset.visa] || ""; });
       var emblems = Array.from(document.querySelectorAll(".national-emblem"));
       emblems.forEach(function (img) { img.src = nationalEmblemSource; });
       // A blob: print document must wait for the protected photos to finish.
@@ -898,6 +939,7 @@ function buildAttestationHtml(args: {
         var photos = Array.from(document.querySelectorAll(".student-photo-img"));
         await Promise.all(emblems.map(imageReady));
         await Promise.all(photos.map(imageReady));
+        await Promise.all(Array.from(document.querySelectorAll(".attestation-visa")).map(imageReady));
         photos.forEach(function (img) {
           if (img.naturalWidth > 0) return;
           var placeholder = document.createElement("div");
@@ -917,11 +959,12 @@ function buildAttestationHtml(args: {
   `;
 }
 
-function openPrintDocument(html: string) {
+function openPrintDocument(html: string, reservedWindow?: Window | null) {
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
 
-  const win = window.open(url, "_blank");
+  const win = reservedWindow || window.open(url, "_blank");
+  if (reservedWindow) reservedWindow.location.href = url;
   if (!win) {
     URL.revokeObjectURL(url);
     throw new Error(
@@ -1007,6 +1050,18 @@ export default function AdminStudentsByClassPage() {
 
   const [loading, setLoading] = useState(true);
   const [docsLoading, setDocsLoading] = useState(false);
+  const [attestationVisaEnabled, setAttestationVisaEnabled] = useState<boolean | null>(null);
+  const [attestationVisaSaving, setAttestationVisaSaving] = useState(false);
+  const bilingualAttestationSchool = cfg.settings_json != null && isBilingualSchool(parseSchoolCyclesSettings(cfg.settings_json));
+  useEffect(() => {
+    setAttestationVisaEnabled(null);
+    if (!bilingualAttestationSchool) return;
+    const controller = new AbortController();
+    fetch("/api/admin/institution/attestation-direction-visuals", { cache: "no-store", signal: controller.signal })
+      .then(async res => { if (res.ok) { const data = await res.json(); if (!controller.signal.aborted) setAttestationVisaEnabled(data.enabled === true); } })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [bilingualAttestationSchool, cfg.settings_json]);
   const [dobExporting, setDobExporting] = useState(false);
   const [authErr, setAuthErr] = useState(false);
   const [role, setRole] = useState<string | null | undefined>(undefined);
@@ -1664,6 +1719,20 @@ export default function AdminStudentsByClassPage() {
     } catch {}
   }
 
+  async function toggleAttestationVisas() {
+    if (attestationVisaEnabled === null || attestationVisaSaving) return;
+    const enabled = !attestationVisaEnabled;
+    if (enabled && !window.confirm("Confirmez-vous que les deux directeurs ont autorisé l’utilisation de leurs signatures et cachets sur les attestations de fréquentation arabes ?")) return;
+    setAttestationVisaSaving(true);
+    try {
+      const res = await fetch("/api/admin/institution/attestation-direction-visuals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled, confirmedByDirectors: enabled }) });
+      if (!res.ok) throw Error("Impossible de modifier l’autorisation des visas.");
+      setAttestationVisaEnabled(enabled);
+      setMsg(enabled ? "Visas numériques autorisés pour les attestations arabes." : "Visas numériques désactivés.");
+    } catch (error) { setMsg(error instanceof Error ? error.message : "Erreur de configuration."); }
+    finally { setAttestationVisaSaving(false); }
+  }
+
   async function generateAttestations(rows: StudentRow[], label: string) {
     if (!rows.length) {
       setMsg(`Aucun eleve pour ${label}.`);
@@ -1672,9 +1741,27 @@ export default function AdminStudentsByClassPage() {
 
     setDocsLoading(true);
     setMsg(null);
-
+    let reservedWindow: Window | null = null;
+    let warning = "";
     try {
       const cls = classes.find((c) => c.id === classId);
+      const arabicSelection = isArabicClassSelection && selectedTracks?.length === 1 && selectedTracks[0] === "arabic";
+      const arabicClassIds = new Set(Object.entries(classPrograms || {}).filter(([, policy]) => policy.tracks.length === 1 && policy.tracks[0] === "arabic").map(([id]) => id));
+      let attestationVisuals: Parameters<typeof buildAttestationHtml>[0]["attestationVisuals"];
+      if (bilingualAttestationSchool && (arabicSelection || rows.some(row => arabicClassIds.has(row.class_id || "")))) {
+        reservedWindow = window.open("about:blank", "_blank");
+        if (!reservedWindow) throw Error("Impossible d’ouvrir la fenêtre d’impression.");
+        try {
+          const response = await fetch("/api/admin/institution/attestation-direction-visuals?images=1", { cache: "no-store" });
+          if (response.ok) {
+            const data = await response.json();
+            if (data.enabled) {
+              attestationVisuals = data.visuals;
+              if (!attestationVisuals?.french?.signature || !attestationVisuals?.arabic?.signature || !attestationVisuals?.french?.stamp || !attestationVisuals?.arabic?.stamp) warning = " Certains visas sont manquants : signature manuelle nécessaire.";
+            } else warning = " Visas numériques non autorisés : signature manuelle nécessaire.";
+          } else warning = " Visas numériques indisponibles : signature manuelle nécessaire.";
+        } catch { warning = " Visas numériques indisponibles : signature manuelle nécessaire."; }
+      }
 
       const html = buildAttestationHtml({
         cfg,
@@ -1685,16 +1772,20 @@ export default function AdminStudentsByClassPage() {
           classes.map((studentClass) => [studentClass.id, normalizeClassEducationType(studentClass)]),
         ),
         selectedEducationType: educationScope.educationType,
+        arabicSelection,
+        arabicClassIds,
+        attestationVisuals,
       });
 
-      openPrintDocument(html);
+      openPrintDocument(html, reservedWindow);
 
       setMsg(
         `${rows.length} attestation${rows.length > 1 ? "s" : ""} prete${
           rows.length > 1 ? "s" : ""
-        } a imprimer`
+        } a imprimer${warning}`
       );
     } catch (e: any) {
+      reservedWindow?.close();
       setMsg(e?.message || "Impossible de generer les attestations");
     } finally {
       setDocsLoading(false);
@@ -2053,6 +2144,11 @@ export default function AdminStudentsByClassPage() {
             >
               Attestations (tous)
             </Button>
+            {bilingualAttestationSchool && attestationVisaEnabled !== null && (
+              <Button tone="white" onClick={toggleAttestationVisas} disabled={attestationVisaSaving || docsLoading}>
+                {attestationVisaEnabled ? "Désactiver les visas arabes" : "Autoriser les visas arabes"}
+              </Button>
+            )}
 
             {selectedStudents.length > 0 ? (
               <Button tone="white" onClick={clearSelection} disabled={docsLoading}>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
 import { mkdir, writeFile } from "node:fs/promises";
+import sharp from "sharp";
 import { generateActualAttestationHtml } from "./helpers/attestation-fixture.mjs";
 
 const require = createRequire(import.meta.url);
@@ -21,11 +22,15 @@ test("attestations A4 : deux directions franco-arabes, une direction classique o
     for (const scenario of [
       { id: "franco-arabe", dual: true },
       { id: "noms-longs", dual: true, long: true },
+      { id: "arabe-bilingue", dual: true, arabic: true },
+      { id: "arabe-bilingue-noms-longs", dual: true, arabic: true, long: true },
       { id: "classique", dual: false },
       { id: "CSCA", dual: false },
     ]) await t.test(scenario.id, async () => {
       const frenchName = "RESPONSABLE FRANÇAIS" + (scenario.long ? " Noms de démonstration particulièrement longs Marie Angélique Désirée Christelle" : "");
       const arabicName = "RESPONSABLE ARABE" + (scenario.long ? " Noms de démonstration particulièrement longs Jean Claude Emmanuel Christophe" : "");
+      const fakeVisa = async (background) => "data:image/png;base64," + (await sharp({ create: { width: 80, height: 50, channels: 3, background } }).png().toBuffer()).toString("base64");
+      const visuals = scenario.arabic ? { french: { stamp: await fakeVisa("#123456"), signature: await fakeVisa("#345678") }, arabic: { stamp: await fakeVisa("#234567"), signature: await fakeVisa("#456789") } } : undefined;
       const html = generateActualAttestationHtml({
         cfg: { institution_name: scenario.id === "CSCA" ? "COURS SECONDAIRE CATHOLIQUE ABOISSO"
           : "ÉCOLE FRANCO-ARABE DE DÉMONSTRATION DE DIMBOKRO", institution_head_name: "RESPONSABLE GÉNÉRAL",
@@ -39,7 +44,7 @@ test("attestations A4 : deux directions franco-arabes, une direction classique o
               teachingTracksByCycle: { primary: ["french", "arabic"], secondary: ["french", "arabic"] } },
             school_teaching_signatories_v1: { version: 1, french: { name: frenchName }, arabic: { name: arabicName } },
           } : {} },
-        academicYear: "2026-2027", rows: students, classEducationTypes: new Map(), selectedEducationType: "general_secondary",
+        academicYear: "2026-2027", rows: scenario.arabic ? students.map(s => ({ ...s, full_name_ar: "اسم التلميذ الكامل" })) : students, classEducationTypes: new Map(), selectedEducationType: "general_secondary", arabicSelection: scenario.arabic, attestationVisuals: visuals,
       });
       const page = await browser.newPage();
       const networkRequests=[];page.on("request",request=>{if(/^https?:/.test(request.url()))networkRequests.push(request.url())});
@@ -50,6 +55,16 @@ test("attestations A4 : deux directions franco-arabes, une direction classique o
       assert.deepEqual(networkRequests,[],"the national emblem requires no Render, Supabase or external image request");
       await page.emulateMedia({ media: "print" });
       assert.equal(await page.locator(".signature-box").count(), scenario.dual ? 4 : 2);
+      if (scenario.arabic) {
+        assert.equal(await page.locator(".ar-title").count(), 2);
+        assert.equal(await page.locator(".attestation-visa").count(), 8);
+        assert.equal(await page.locator(".ar-name").count(), 2);
+        const overflow = await page.locator(".bilingual-attestation").evaluateAll(sheets => sheets.flatMap(sheet => {
+          const limit = sheet.querySelector(".document-branding").getBoundingClientRect().top;
+          return [...sheet.querySelectorAll(".signature-name,.attestation-visa,.arabic-body,.ar-name")].filter(node => node.getBoundingClientRect().bottom > limit).map(node => node.className);
+        }));
+        assert.deepEqual(overflow, [], "Le contenu bilingue et ses visas ne dépassent pas le pied de page");
+      }
       const clipped = await page.locator(".page").evaluateAll(pages => pages.flatMap(sheet => {
         const bounds = sheet.getBoundingClientRect();
         return [...sheet.querySelectorAll(".signature-name,.signature-title,.signature-teaching")]

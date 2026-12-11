@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
       documentPolicies: {
         cards: ctx.configuration.automaticSignature,
         bulletins: body.enabled,
-        attestations: false,
+        attestations: ctx.configuration.documentPolicies?.attestations === true,
         other: false,
       },
     };
