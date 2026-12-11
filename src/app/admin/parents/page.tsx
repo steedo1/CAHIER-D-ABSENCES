@@ -313,6 +313,14 @@ function buildAttestationHtml(args: {
        <strong>${escapeHtml(signatories[0].title)}</strong> du <strong>${escapeHtml(institutionName)}</strong>, atteste que l'élève :`;
   const logoUrl = (cfg.institution_logo_url || "").trim();
 
+  const visaSources: Record<string, string> = {};
+  for (const slot of ["french", "arabic"] as const) {
+    for (const kind of ["stamp", "signature"] as const) {
+      const value = args.attestationVisuals?.[slot]?.[kind];
+      if (typeof value === "string" && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(value)) visaSources[slot + "-" + kind] = value;
+    }
+  }
+
   const pages = rows.map((student, idx) => {
     // Dans un établissement mixte, on utilise le type de la classe de l'élève
     // plutôt que celui de l'établissement ou d'un filtre global.
@@ -362,10 +370,10 @@ function buildAttestationHtml(args: {
     const bilingual = dualSignatures && (args.arabicSelection === true || args.arabicClassIds?.has(student.class_id || ""));
     const ar = (text: string) => `<span class="ar-label" lang="ar" dir="rtl">${text}</span>`;
     const label = (fr: string, arabic: string) => bilingual ? `${ar(arabic)} ${fr}` : fr;
-    const visual = (slot: "french" | "arabic") => {
-      const item = args.attestationVisuals?.[slot];
-      return [item?.stamp, item?.signature].filter((value): value is string => typeof value === "string" && /^data:image\\/png;base64,[A-Za-z0-9+/=]+$/.test(value)).map(value => `<img class="attestation-visa" src="${escapeHtml(value)}" alt="Visa de direction" />`).join("");
-    };
+    const visual = (slot: "french" | "arabic") =>
+      (["stamp", "signature"] as const).map(kind => slot + "-" + kind)
+        .filter(key => !!visaSources[key])
+        .map(key => '<img class="attestation-visa" data-visa="' + key + '" alt="Visa de direction" />').join("");
     return `
       <section class="page${bilingual ? " bilingual-attestation" : ""}">
         <div class="sheet">
@@ -896,6 +904,8 @@ function buildAttestationHtml(args: {
       // One inline source per print batch, shared by every certificate image.
       // No Render image route, remote request or Supabase object is required.
       var nationalEmblemSource = ${JSON.stringify(nationalEmblem || "")};
+      var visaSources = ${JSON.stringify(visaSources)};
+      document.querySelectorAll(".attestation-visa").forEach(function (img) { img.src = visaSources[img.dataset.visa] || ""; });
       var emblems = Array.from(document.querySelectorAll(".national-emblem"));
       emblems.forEach(function (img) { img.src = nationalEmblemSource; });
       // A blob: print document must wait for the protected photos to finish.
