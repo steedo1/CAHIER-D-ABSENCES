@@ -1,6 +1,8 @@
 // src/app/admin/notes/bulletins/page.tsx
 "use client";
 
+import { formatBulletinRegionalDirection } from "@/lib/bulletin-regional-direction";
+
 import { computeCouncilAppreciationText } from "@/lib/grades/council-appreciation";
 import { frenchComponentContribution } from "@/lib/grades/french-component-points";
 import type { DirectionStampImages } from "@/lib/bulletin-direction-stamp";
@@ -1925,6 +1927,7 @@ function StudentBulletinCard({
       (institution?.ministry_name || "MINISTÈRE DE L'ÉDUCATION NATIONALE").trim()
     )
   );
+  const regionalDirection = formatBulletinRegionalDirection(institution?.institution_region);
   const headVisaLabel = getHeadVisaLabel(institution);
 
   return (
@@ -1957,9 +1960,9 @@ function StudentBulletinCard({
             <div className="mt-1 text-[9px] font-semibold uppercase">
               {ministryName}
             </div>
-            <div className="mt-1 text-[9px] uppercase">
-              {String((institution?.institution_region || "").trim())}
-            </div>
+            {regionalDirection && (
+              <div className="bulletin-regional-direction mt-1 text-[9px] font-semibold uppercase">{regionalDirection}</div>
+            )}
           </div>
 
           <div className="text-center">
@@ -3392,15 +3395,21 @@ export default function BulletinsPage() {
 
         .bulletin-watermark {
           position: absolute;
-          inset: 0;
+          top: 43%;
+          left: 50%;
+          transform: translate(-50%, -50%);
           z-index: 0;
-          width: 150mm;
-          height: 150mm;
-          margin: auto;
+          width: 176mm;
+          height: 176mm;
+          max-width: 92%;
+          margin: 0;
           object-fit: contain;
-          opacity: 0.055;
+          opacity: 0.16;
           pointer-events: none;
           user-select: none;
+          filter: grayscale(100%) contrast(110%);
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
         }
 
         .print-page-content > :not(.bulletin-watermark) {
@@ -3626,6 +3635,10 @@ export default function BulletinsPage() {
         .bulletin-sheet .reference-official-grid > .official-block {
           border-right: 1px solid var(--bulletin-sky); padding: 3px 7px 3px 0;
         }
+        .bulletin-sheet .bulletin-regional-direction {
+          display: block; color: #101a2d; font-size: 10px !important;
+          line-height: 1.12; font-weight: 700; overflow-wrap: anywhere;
+        }
         .bulletin-sheet .reference-official-grid > .official-block > div:nth-child(2) {
           border-bottom: 1px solid var(--bulletin-sky); padding-bottom: 4px;
         }
@@ -3689,6 +3702,9 @@ export default function BulletinsPage() {
         .bulletin-sheet .discipline-table tbody td:first-child { border-left: 1px solid #64758a; }
         .bulletin-sheet .discipline-table tbody tr:nth-child(even):not(.group-total-row):not(.totals-row) { background: rgba(216,230,247,.72); }
         .bulletin-sheet .discipline-table tbody tr.group-total-row { background: #d1ebf7; color: #101a2d; }
+        /* Laisser traverser le logo sous les lignes de notes, sans toucher au texte. */
+        .bulletin-sheet .bulletin-content:has(> .bulletin-watermark) .discipline-table tbody tr:nth-child(even):not(.group-total-row):not(.totals-row) { background: rgba(216,230,247,.36); }
+        .bulletin-sheet .bulletin-content:has(> .bulletin-watermark) .discipline-table tbody tr.group-total-row { background: rgba(209,235,247,.80); }
         .bulletin-sheet .discipline-table tbody tr.totals-row { background: #438fbc; color: white; }
         .bulletin-sheet .totals-row td { border-color: #a3cae3; padding-top: 3px; padding-bottom: 3px; }
         .bulletin-sheet .totals-row td:first-child { border-radius: 0 0 0 7px; }
