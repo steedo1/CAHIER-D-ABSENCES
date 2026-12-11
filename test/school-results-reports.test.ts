@@ -309,3 +309,31 @@ test("RAPPORT 2 uses dashes for missing data but retains NC and blank observatio
   assert.match(html, /<td>AFF<\/td><td>—<\/td><td>NC<\/td><td>—<\/td><td><\/td>/);
   assert.ok(!html.includes("NEANT"));
 });
+
+
+test("secondary reports count incomplete pupils with official averages, including true zero", () => {
+  const cls = buildSchoolReportClass({
+    id: "6e1", label: "6e1", level: "6e", track: "french",
+    roster: { students: ["partial", "zero", "manual", "status", "empty"].map(id => ({ id, full_name: id, gender: "M" })) },
+    bulletin: { ok: true, items: [
+      { student_id: "partial", general_avg: 9.2, rank: 21, coverage: { status: "partial", is_complete: false, has_academic_grade: true, missing_subjects: [{ subject_id: "pc" }] } },
+      { student_id: "zero", general_avg: 0, rank: 22, coverage: { status: "partial", is_complete: false, has_academic_grade: true, missing_subjects: [{ subject_id: "pc" }, { subject_id: "math" }, { subject_id: "english" }] } },
+      { student_id: "manual", general_avg: 15, rank: 1, admin_forced_nc: true },
+      { student_id: "status", general_avg: 16, rank: 2, general_avg_status: "admin_nc" },
+      { student_id: "empty", general_avg: null, rank: null },
+    ] },
+  });
+  const pupil = cls.students.find(s => s.id === "partial")!;
+  assert.equal(pupil.average, 9.2);
+  assert.equal(pupil.rank, 21);
+  assert.equal(cls.students.find(s => s.id === "zero")!.average, 0);
+  for (const id of ["manual", "status", "empty"]) {
+    assert.equal(cls.students.find(s => s.id === id)!.average, null);
+    assert.equal(cls.students.find(s => s.id === id)!.rank, null);
+  }
+  const total = buildStatisticsSections([cls], "all").at(-1)!.schoolRows.find(r => r.gender === "T")!.total;
+  assert.deepEqual([total.effectif, total.classed, total.unclassed], [5, 2, 3]);
+  assert.equal(total.average20, 4.6);
+  assert.equal(total.between850, 1);
+  assert.equal(total.below850, 1);
+});
