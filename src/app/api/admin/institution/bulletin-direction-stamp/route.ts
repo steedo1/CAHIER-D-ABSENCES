@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import sharp from "sharp";
 import { CARD_SLOTS, defaultCardConfiguration, type CardConfiguration, type CardSlot } from "@/lib/school-cards";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
 import { getSupabaseServiceClient } from "@/lib/supabaseAdmin";
@@ -52,7 +53,38 @@ export async function GET() {
           bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
           return cardJson({ error: "image_cachet_invalide" }, 503);
         }
-        stamps[slot] = `data:image/png;base64,${bytes.toString("base64")}`;
+        // French/Arabic card assets are separate, unlike legacy general seals
+        // that may already contain the signature. Keep the existing response
+        // shape and render only the same section's explicitly configured images.
+        let rendered = bytes;
+        const signature = ctx.configuration.signatures?.[slot];
+        const signaturePrefix = `school-cards/${ctx.instId}/${slot}/signatures/`;
+        if (slot !== "general" && ctx.configuration.automaticSignature === true &&
+          signature && safeCardAsset(ctx.instId, signature) &&
+          signature.original.startsWith(signaturePrefix) &&
+          signature.processed.startsWith(signaturePrefix) &&
+          signature.processed !== asset.processed) {
+          try {
+            const downloaded = await ctx.service.storage.from("signatures").download(signature.processed);
+            if (downloaded.error || !downloaded.data) throw Error("signature_direction_indisponible");
+            const ink = Buffer.from(await downloaded.data.arrayBuffer());
+            if (ink.byteLength > 5 * 1024 * 1024 ||
+              ink.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw Error("image_signature_invalide");
+            const transparent = { r: 0, g: 0, b: 0, alpha: 0 };
+            const [seal, signed] = await Promise.all([bytes, ink].map(input =>
+              sharp(input, { limitInputPixels: 16_000_000 })
+                .resize(240, 240, { fit: "contain", background: transparent })
+                .ensureAlpha().png().toBuffer()
+            ));
+            rendered = await sharp({ create: { width: 480, height: 240, channels: 4, background: transparent } })
+              .composite([{ input: seal, left: 0, top: 0 }, { input: signed, left: 240, top: 0 }])
+              .png().toBuffer();
+          } catch {
+            // Never remove a previously usable stamp if the optional ink fails.
+            console.warn("[bulletin-direction-stamp] signature direction indisponible", slot);
+          }
+        }
+        stamps[slot] = `data:image/png;base64,${rendered.toString("base64")}`;
       }
     }
     return cardJson({ ok: true, enabled, available, stamps });
