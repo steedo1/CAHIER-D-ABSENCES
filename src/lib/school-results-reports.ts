@@ -84,6 +84,8 @@ type PlainBulletinStudent = {
   general_avg?: number | null;
   rank?: number | null;
   admin_forced_nc?: boolean | null;
+  general_avg_status?: string | null;
+  coverage?: { status?: string | null; is_complete?: boolean | null; has_academic_grade?: boolean | null; missing_subjects?: Array<{ subject_id: string }> } | null;
 };
 
 type SpecializedDocument = {
@@ -196,14 +198,17 @@ export function buildSchoolReportClass(input: {
       const validProgram = specific?.programReadiness?.[track] === true;
       const nativeDenominator = specializedMode ? score(program?.denominator) : 20;
       const denominator = nativeDenominator && nativeDenominator > 0 ? nativeDenominator : 20;
+      // Couverture partielle != NC administratif. Le moteur officiel a déjà
+      // retiré les matières sans note du numérateur et du dénominateur.
+      const forcedNc = basic?.admin_forced_nc === true || basic?.general_avg_status === "admin_nc";
       const avg = specializedMode
         ? (validProgram ? score(program?.generalAverage) : null)
-        : (basic?.admin_forced_nc === true ? null : score(basic?.general_avg));
+        : (forcedNc ? null : score(basic?.general_avg));
       // Sans moyenne validée, le statut est NC : un rang provenant d'une
       // valeur par défaut du bulletin ne doit jamais devenir un classement.
       const rank = avg === null ? null : (specializedMode
         ? (validProgram ? score(program?.rank) : null)
-        : (basic?.admin_forced_nc === true ? null : score(basic?.rank)));
+        : score(basic?.rank));
       const name = clean(row.full_name) || [clean(row.last_name), clean(row.first_name)].filter(Boolean).join(" ");
       return {
         id: studentId,
