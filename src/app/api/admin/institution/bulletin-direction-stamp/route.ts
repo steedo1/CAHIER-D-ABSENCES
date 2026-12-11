@@ -56,7 +56,7 @@ export async function GET() {
         // French/Arabic card assets are separate, unlike legacy general seals
         // that may already contain the signature. Keep the existing response
         // shape and render only the same section's explicitly configured images.
-        let rendered = bytes;
+        let rendered: Buffer = bytes;
         const signature = ctx.configuration.signatures?.[slot];
         const signaturePrefix = `school-cards/${ctx.instId}/${slot}/signatures/`;
         if (slot !== "general" && ctx.configuration.automaticSignature === true &&
