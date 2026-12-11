@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { readFileSync } from "node:fs";
 import { schoolCardFixture, request } from "./helpers/school-card-fixture.mjs";
 import { pickBulletinDirectionStamp } from "../src/lib/bulletin-direction-stamp.ts";
+import { formatBulletinRegionalDirection } from "../src/lib/bulletin-regional-direction.ts";
 
 process.env.SCHOOL_CARDS_ENABLED = "true";
 const endpoint = "src/app/api/admin/institution/bulletin-direction-stamp/route.ts";
@@ -158,8 +159,8 @@ test("both print workflows use the direction stamp but not the teacher-signature
   assert.match(page, /directionStampPng=\{directionStamps\.general \|\| null\}/);
   assert.match(page, /directionStamps=\{directionStamps\}/);
   assert.match(page, /Cachet de direction sur les bulletins/);
-  assert.ok(page.includes('className="max-h-[98px] max-w-[96%] object-contain"'),
-    "the existing direction stamp grows from 82px to 98px without resizing the visa container");
+  assert.ok(page.includes('className="direction-stamp-img max-h-[102px] max-w-[96%] object-contain"'),
+    "the existing direction stamp uses the new 102px limit while preserving proportions");
   const visaStart = page.indexOf('className="bdr visa-card head-visa-card');
   const stamp = page.indexOf('alt="Cachet et signature de la direction"', visaStart);
   const directorName = page.indexOf('institution?.institution_head_name && (', stamp);
@@ -253,4 +254,17 @@ test("Arabic attestation visas require independent authorization, stay isolated 
   assert.deepEqual((await (await api.GET(request(url + "?images=1"))).json()).visuals, {});
   const ordinary = schoolCardFixture(1, false);
   assert.equal((await ordinary.admin(endpoint).GET(request(url))).status, 403);
+});
+
+
+test("regional direction uses the configured city without fabricating missing values", () => {
+  const prefix = "Direction régionale de l’Éducation nationale et de l’Alphabétisation";
+  assert.equal(formatBulletinRegionalDirection("ABOISSO"), prefix + " d’ABOISSO");
+  assert.equal(formatBulletinRegionalDirection("DRENA YAMOUSSOUKRO"), prefix + " de YAMOUSSOUKRO");
+  assert.equal(formatBulletinRegionalDirection("Dimbokro"), prefix + " de Dimbokro");
+  assert.equal(formatBulletinRegionalDirection("DRENA d'Aboisso"), prefix + " d’Aboisso");
+  assert.equal(formatBulletinRegionalDirection(prefix + " d’Aboisso"), prefix + " d’Aboisso");
+  assert.equal(formatBulletinRegionalDirection("IEPP Dimbokro"), "IEPP Dimbokro");
+  assert.equal(formatBulletinRegionalDirection(null), "");
+  assert.equal(formatBulletinRegionalDirection("   "), "");
 });
