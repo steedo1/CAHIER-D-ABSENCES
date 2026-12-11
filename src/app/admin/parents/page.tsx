@@ -256,6 +256,9 @@ function buildAttestationHtml(args: {
   fallbackClassLabel?: string;
   classEducationTypes: ReadonlyMap<string, string>;
   selectedEducationType: EducationScopeValue["educationType"];
+  arabicSelection?: boolean;
+  arabicClassIds?: ReadonlySet<string>;
+  attestationVisuals?: Partial<Record<"french" | "arabic", { stamp?: string; signature?: string }>>;
 }) {
   const { cfg, academicYear, rows, fallbackClassLabel, classEducationTypes, selectedEducationType } = args;
 
@@ -356,8 +359,15 @@ function buildAttestationHtml(args: {
       classLabel
     ).toUpperCase()}-${String(idx + 1).padStart(4, "0")}`;
 
+    const bilingual = dualSignatures && (args.arabicSelection === true || args.arabicClassIds?.has(student.class_id || ""));
+    const ar = (text: string) => `<span class="ar-label" lang="ar" dir="rtl">${text}</span>`;
+    const label = (fr: string, arabic: string) => bilingual ? `${ar(arabic)} ${fr}` : fr;
+    const visual = (slot: "french" | "arabic") => {
+      const item = args.attestationVisuals?.[slot];
+      return [item?.stamp, item?.signature].filter((value): value is string => typeof value === "string" && /^data:image\\/png;base64,[A-Za-z0-9+/=]+$/.test(value)).map(value => `<img class="attestation-visa" src="${escapeHtml(value)}" alt="Visa de direction" />`).join("");
+    };
     return `
-      <section class="page">
+      <section class="page${bilingual ? " bilingual-attestation" : ""}">
         <div class="sheet">
           <div class="sheet-border"></div>
 
@@ -419,9 +429,11 @@ function buildAttestationHtml(args: {
           <main class="content">
             <div class="title-wrap">
               <div class="doc-ref">Ref. : ${escapeHtml(ref)}</div>
+              ${bilingual ? `<div class="ar-title" lang="ar" dir="rtl">شهادة المواظبة المدرسية</div>` : ""}
               <h1>ATTESTATION DE FREQUENTATION</h1>
             </div>
 
+            ${bilingual ? `<p class="arabic-body" lang="ar" dir="rtl">نشهد نحن مديري الدراسات بالمؤسسة بأن التلميذ المذكور أدناه مسجل بصفة رسمية ويتابع دراسته بانتظام.</p>` : ""}
             <p class="body">
               ${introduction}
             </p>
@@ -430,33 +442,33 @@ function buildAttestationHtml(args: {
               <div class="student-main">
                 <div class="student-left">
                   <div class="row">
-                    <span class="label">Nom et prénoms</span>
-                    <span class="value">${escapeHtml(studentOfficialName(student))}</span>
+                    <span class="label">${label("Nom et prénoms", "الاسم الكامل")}</span>
+                    <span class="value">${escapeHtml(studentOfficialName(student))}${bilingual && student.full_name_ar?.trim() ? `<span class="ar-name" lang="ar" dir="rtl">${escapeHtml(student.full_name_ar)}</span>` : ""}</span>
                   </div>
                   <div class="row">
-                    <span class="label">Matricule</span>
+                    <span class="label">${label("Matricule", "رقم التسجيل")}</span>
                     <span class="value">${escapeHtml(student.matricule || "-")}</span>
                   </div>
                   <div class="row">
-                    <span class="label">Classe</span>
+                    <span class="label">${label("Classe", "القسم")}</span>
                     <span class="value">${escapeHtml(classLabel)}</span>
                   </div>
                   <div class="row">
-                    <span class="label">Année scolaire</span>
+                    <span class="label">${label("Année scolaire", "السنة الدراسية")}</span>
                     <span class="value">${escapeHtml(academicYear)}</span>
                   </div>
                   <div class="row">
-                    <span class="label">Date de naissance</span>
+                    <span class="label">${label("Date de naissance", "تاريخ الميلاد")}</span>
                     <span class="value">${escapeHtml(birthDateLabel)}</span>
                   </div>
                   <div class="row">
-                    <span class="label">Lieu de naissance</span>
+                    <span class="label">${label("Lieu de naissance", "مكان الميلاد")}</span>
                     <span class="value">${escapeHtml(birthPlaceLabel)}</span>
                   </div>
                   ${
                     parentNames
                       ? `<div class="row">
-                    <span class="label">Parent(s) / tuteur(s)</span>
+                    <span class="label">${label("Parent(s) / tuteur(s)", "ولي الأمر")}</span>
                     <span class="value">${escapeHtml(parentNames)}</span>
                   </div>`
                       : ""
@@ -473,6 +485,7 @@ function buildAttestationHtml(args: {
               </div>
             </div>
 
+            ${bilingual ? `<p class="arabic-body" lang="ar" dir="rtl">يتابع دراسته خلال السنة الدراسية المذكورة أعلاه${student.is_scholarship === true ? " بصفته مستفيدا من منحة دراسية" : student.is_scholarship === false ? " دون منحة دراسية" : ""}.</p>` : ""}
             <p class="body justified">
               est régulièrement inscrit(e) dans notre établissement et y suit
               effectivement les cours en qualité de <strong>${escapeHtml(
@@ -480,6 +493,7 @@ function buildAttestationHtml(args: {
               )}</strong> au titre de l'année scolaire susmentionnée.
             </p>
 
+            ${bilingual ? `<p class="arabic-body" lang="ar" dir="rtl">سُلّمت هذه الشهادة للمعني بالأمر للإدلاء بها عند الحاجة.</p>` : ""}
             <p class="body justified">
               La présente attestation lui est delivrée pour servir et valoir ce que
               de droit.
@@ -487,11 +501,12 @@ function buildAttestationHtml(args: {
 
             <div class="signature-wrap${dualSignatures ? " signature-wrap-dual" : ""}">
               ${dualSignatures ? `<div class="signature-date">Fait à ${escapeHtml(place)} le ${escapeHtml(today)}</div>` : ""}
-              ${signatories.map(signer => `<div class="signature-box">
+              ${signatories.map((signer, index) => `<div class="signature-box">
                 ${dualSignatures ? "" : `<div>Fait à ${escapeHtml(place)} le ${escapeHtml(today)}</div>`}
                 <div class="signature-title">${escapeHtml(signer.signatureTitle)}</div>
                 ${signer.teachingLabel ? `<div class="signature-teaching">${escapeHtml(signer.teachingLabel)}</div>` : ""}
-                <div class="signature-space"></div>
+                ${bilingual ? `<div lang="ar" dir="rtl">${index === 0 ? "مدير الدراسات الفرنسية" : "مدير الدراسات العربية"}</div>` : ""}
+                <div class="signature-space">${bilingual ? visual(index === 0 ? "french" : "arabic") : ""}</div>
                 <div class="signature-name">${escapeHtml(signer.name)}</div>
               </div>`).join("")}
             </div>
@@ -846,6 +861,22 @@ function buildAttestationHtml(args: {
       white-space: nowrap;
     }
 
+    .bilingual-attestation .sheet { padding-top: 11mm; }
+    .bilingual-attestation .republic { margin-bottom: 3mm; }
+    .bilingual-attestation .institution-row { margin-bottom: 2mm; }
+    .bilingual-attestation .content { margin-top: 1mm; }
+    .bilingual-attestation .title-wrap { margin-bottom: 3mm; }
+    .bilingual-attestation .body { font-size: 12px; line-height: 1.35; margin-bottom: 2mm; }
+    .bilingual-attestation .student-box { margin: 1mm 0 2mm; padding: 4px 8px; }
+    .bilingual-attestation .student-box .row { grid-template-columns: 58mm 1fr; font-size: 12px; padding: 2px 0; }
+    .ar-title, .arabic-body, .ar-label, .ar-name { font-family: Arial, "Times New Roman", serif; }
+    .ar-title { font-size: 23px; font-weight: bold; margin-bottom: 2px; }
+    .arabic-body { font-size: 15px; line-height: 1.35; margin: 0 0 1mm; text-align: right; }
+    .ar-label { display: block; font-size: 12px; }
+    .ar-name { display: block; text-align: right; }
+    .bilingual-attestation .signature-wrap { padding-top: 1mm; }
+    .bilingual-attestation .signature-space { display: flex; justify-content: center; align-items: center; gap: 2mm; height: 22mm; }
+    .attestation-visa { max-width: 45%; max-height: 21mm; object-fit: contain; }
     @media print {
       body {
         padding: 0;
@@ -898,6 +929,7 @@ function buildAttestationHtml(args: {
         var photos = Array.from(document.querySelectorAll(".student-photo-img"));
         await Promise.all(emblems.map(imageReady));
         await Promise.all(photos.map(imageReady));
+        await Promise.all(Array.from(document.querySelectorAll(".attestation-visa")).map(imageReady));
         photos.forEach(function (img) {
           if (img.naturalWidth > 0) return;
           var placeholder = document.createElement("div");
@@ -1685,6 +1717,8 @@ export default function AdminStudentsByClassPage() {
           classes.map((studentClass) => [studentClass.id, normalizeClassEducationType(studentClass)]),
         ),
         selectedEducationType: educationScope.educationType,
+        arabicSelection: isArabicClassSelection && selectedTracks?.length === 1 && selectedTracks[0] === "arabic",
+        arabicClassIds: new Set(Object.entries(classPrograms || {}).filter(([, policy]) => policy.tracks.length === 1 && policy.tracks[0] === "arabic").map(([id]) => id)),
       });
 
       openPrintDocument(html);
