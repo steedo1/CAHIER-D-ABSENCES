@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import sharp from "sharp";
 import { readFileSync } from "node:fs";
 import { schoolCardFixture, request } from "./helpers/school-card-fixture.mjs";
 import { pickBulletinDirectionStamp } from "../src/lib/bulletin-direction-stamp.ts";
@@ -169,4 +170,44 @@ test("both print workflows use the direction stamp but not the teacher-signature
   assert.ok(page.includes("selectedSecondaryTrack, specializedBulletins?.school?.isFrancoArabic !== false"));
   assert.ok(panel.includes("data.school?.isFrancoArabic !== false"));
   assert.match(document, /!model\.sample && !model\.draft/);
+});
+
+
+test("EPC combines each direction seal with its own separately stored signature only", async () => {
+  const db = schoolCardFixture(2, true);
+  const setup = await db.admin(schoolCardSettings).PUT(request("/api/admin/school-cards/settings",
+    { revision: 0, enabled: true, automaticSignature: true }, "PUT"));
+  assert.equal(setup.status, 200);
+  const config = db.tables.school_card_settings[0].configuration;
+  const colors = { french: [255, 0, 0], arabic: [0, 255, 0] };
+  for (const slot of ["french", "arabic"]) {
+    const seal = `school-cards/${db.legacyId}/${slot}/stamps/test/processed.png`;
+    const signature = `school-cards/${db.legacyId}/${slot}/signatures/test/processed.png`;
+    config.stamps ||= {};
+    config.signatures ||= {};
+    config.stamps[slot] = { original: seal, processed: seal, updatedAt: new Date().toISOString() };
+    config.signatures[slot] = { original: signature, processed: signature, updatedAt: new Date().toISOString() };
+    db.files.set(seal, await sharp({ create: { width: 24, height: 24, channels: 3, background: "#0000ff" } }).png().toBuffer());
+    const [r, g, b] = colors[slot];
+    db.files.set(signature, await sharp({ create: { width: 24, height: 24, channels: 3, background: { r, g, b } } }).png().toBuffer());
+  }
+  const api = db.admin(endpoint);
+  assert.equal((await api.POST(request("/api/admin/institution/bulletin-direction-stamp", { enabled: true }))).status, 200);
+  const body = await (await api.GET()).json();
+  for (const slot of ["french", "arabic"]) {
+    const image = Buffer.from(body.stamps[slot].split(",")[1], "base64");
+    const { data, info } = await sharp(image).raw().toBuffer({ resolveWithObject: true });
+    assert.equal(info.width, 480);
+    assert.equal(info.height, 240);
+    const pixel = (x, y) => [...data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3)];
+    assert.deepEqual(pixel(120, 120), [0, 0, 255]);
+    assert.deepEqual(pixel(360, 120), colors[slot]);
+  }
+  assert.equal(body.stamps.general, undefined);
+  db.tables.school_card_settings[0].configuration.automaticSignature = false;
+  const disabledInk = await (await api.GET()).json();
+  for (const slot of ["french", "arabic"]) {
+    const original = db.files.get(config.stamps[slot].processed);
+    assert.equal(disabledInk.stamps[slot], `data:image/png;base64,${original.toString("base64")}`);
+  }
 });
