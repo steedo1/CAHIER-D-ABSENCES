@@ -38,6 +38,8 @@ function formatPeriod(period: Period): string {
 
 function findSamePeriod(periods: Period[], selected: Period): Period | null {
   const active = periods.filter(p => p.is_active !== false && p.start_date && p.end_date);
+  const exact = active.find(p => p.id === selected.id);
+  if (exact) return exact;
   const wantedCode = String(selected.code || "").trim().toLowerCase();
   if (wantedCode) {
     const same = active.find(p => String(p.code || "").trim().toLowerCase() === wantedCode);
@@ -215,7 +217,8 @@ export default function RapportsScolairesPage() {
           }
           const params = new URLSearchParams({
             class_id: cls.id, academic_year: academicYear,
-            period_id: p.id, from: p.start_date, to: p.end_date, export_light: "1", active_only: "false",
+            period_id: p.id, grading_period_id: p.id, from: p.start_date, to: p.end_date,
+            export_light: "1", active_only: "false",
           });
           const [roster, bulletin] = await Promise.all([
             getJson<ReportRosterResponse>("/api/admin/classes/" + encodeURIComponent(cls.id) +
