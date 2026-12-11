@@ -550,7 +550,7 @@ function PodiumCard({
         <span className="text-xl font-black">{position}</span>
       </div>
       <MedalIcon className="mt-1 h-7 w-7 text-amber-600" />
-      <div className="mt-1"><StudentPortrait candidate={candidate} size="small" /></div>
+      <div className="podium-portrait mt-1"><StudentPortrait candidate={candidate} size="small" /></div>
       <h3 className="mt-2 text-base font-black leading-tight text-slate-950">{candidate.full_name}</h3>
       <p className="mt-1 text-[10px] font-black uppercase tracking-wide text-amber-800">{palmaresRankLabel(mode, candidate.honour_rank)}</p>
       <p className="mt-1 text-[10px] font-bold uppercase tracking-wide text-slate-600">Classe : {candidate.class_label}</p>
@@ -646,7 +646,7 @@ function PodiumSheet({
           </div>
         </div>
 
-        <div className="podium-footer mt-3 flex items-center justify-between border-t border-amber-300 pt-2 text-[9px] font-semibold text-slate-500">
+        <div className="podium-footer mt-3 flex items-center justify-between gap-2 border-t border-amber-300 pt-2 text-[9px] font-semibold text-slate-500">
           <span>Classement par moyenne académique · Les ex æquo conservent leur rang.</span>
           <span>www.mon-cahier.com</span>
           <span>{new Intl.DateTimeFormat("fr-FR").format(new Date())}</span>
@@ -1150,12 +1150,35 @@ export default function DistinctionsStudentsPage() {
           }
           .distinctions-print-zone .print-sheet + .print-sheet { break-before: page; page-break-before: always; }
           .distinctions-print-zone .certificate-sheet { max-width: 198mm; min-height: 278mm; padding: 10mm; }
+          /* A4 paysage: 287 x 200 mm utiles. Garder une marge verticale
+             pour Chrome Android, qui peut réduire la feuille à la largeur
+             du papier portrait choisi dans son dialogue natif. */
           .distinctions-print-zone .podium-sheet { max-width: 285mm; min-height: 0; padding: 10mm; }
-          .distinctions-print-zone .podium-card { transform: none !important; box-shadow: none !important; min-width: 0; }
-          .distinctions-print-zone .podium-card h3 { overflow-wrap: anywhere; }
-          .distinctions-print-zone .podium-grid { gap: 3mm; margin-top: 6mm; }
-          .distinctions-print-zone .podium-signatures { margin-top: 5mm; padding-top: 2mm; }
-          .distinctions-print-zone .podium-footer { margin-top: 3mm; }
+          .distinctions-print-zone .podium-sheet > .relative { height: auto !important; min-height: 0; }
+          .distinctions-print-zone .podium-sheet .official-header { gap: 2mm; font-size: 10px; }
+          .distinctions-print-zone .podium-sheet .official-header > div > .mt-3 { margin-top: 1mm; }
+          .distinctions-print-zone .podium-sheet .official-header > div:nth-child(2) > div { width: 16mm; height: 16mm; }
+          .distinctions-print-zone .podium-heading { margin-top: 1mm; }
+          .distinctions-print-zone .podium-heading > div { padding-top: 1mm; padding-bottom: 1mm; }
+          .distinctions-print-zone .podium-heading h1 { font-size: 22px; line-height: 1.15; }
+          .distinctions-print-zone .podium-heading p { margin-top: 0.5mm; line-height: 1.15; }
+          .distinctions-print-zone .podium-card {
+            transform: none !important; box-shadow: none !important; min-width: 0;
+            padding: 3mm 2mm 2mm; break-inside: avoid;
+          }
+          .distinctions-print-zone .podium-card h3 { overflow-wrap: anywhere; font-size: 15px; line-height: 1.15; margin-top: 1mm; }
+          .distinctions-print-zone .podium-card > svg { width: 6mm; height: 6mm; margin-top: 0; }
+          .distinctions-print-zone .podium-portrait > img,
+          .distinctions-print-zone .podium-portrait > div { width: 15mm; height: 18mm; box-shadow: none; }
+          .distinctions-print-zone .podium-card > .mt-2 { margin-top: 1mm; }
+          .distinctions-print-zone .podium-card > .grid > div { padding-top: 1mm; padding-bottom: 1mm; }
+          .distinctions-print-zone .podium-grid { gap: 3mm; margin-top: 5mm; }
+          .distinctions-print-zone .podium-signatures { margin-top: 3mm; padding-top: 0; break-inside: avoid; }
+          .distinctions-print-zone .podium-signatures > div > div:first-child { height: auto; min-height: 9mm; line-height: 1.1; width: 100%; }
+          .distinctions-print-zone .podium-signatures > div > p { margin-top: 1mm; }
+          .distinctions-print-zone .podium-footer { margin-top: 2mm; padding-top: 1mm; line-height: 1.2; break-inside: avoid; }
+          .distinctions-print-zone .podium-footer > span:first-child { min-width: 0; }
+          .distinctions-print-zone .podium-footer > span:not(:first-child) { white-space: nowrap; }
           .distinctions-print-zone .podium-card .bg-slate-950 { background: #f1f5f9 !important; color: #0f172a !important; }
           .distinctions-print-zone .podium-card .text-slate-300 { color: #334155 !important; }
         }
