@@ -204,7 +204,7 @@ test("EPC combines each direction seal with its own separately stored signature 
     assert.deepEqual(pixel(360, 120), colors[slot]);
   }
   assert.equal(body.stamps.general, undefined);
-  config.automaticSignature = false;
+  db.tables.school_card_settings[0].configuration.automaticSignature = false;
   const disabledInk = await (await api.GET()).json();
   for (const slot of ["french", "arabic"]) {
     const original = db.files.get(config.stamps[slot].processed);
