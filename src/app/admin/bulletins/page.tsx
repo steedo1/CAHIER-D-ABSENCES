@@ -4289,7 +4289,7 @@ function BulletinsPageContent() {
           border: 2px solid #438fbc; border-radius: 9px; padding: 2px;
         }
         .bulletin-sheet .student-photo-box img { border-radius: 5px; }
-        .bulletin-sheet .reference-field-icon { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 4px; color: #0e4777; }
+        .bulletin-sheet .reference-field-icon { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 4px; color: #338fc1; }
         .bulletin-sheet .reference-student-name .font-bold { font-size: 1.12em; color: var(--bulletin-navy); }
         .bulletin-sheet .discipline-table { border: 0; border-collapse: separate; border-spacing: 0; }
         .bulletin-sheet .discipline-table .discipline-head th {
