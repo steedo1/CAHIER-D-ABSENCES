@@ -174,6 +174,7 @@ type Candidate = {
   class_level?: string | null;
   promotion_key: string;
   average_denominator?: 10 | 20;
+  teaching_track?: TeachingTrack;
   general_avg: number | null;
   ranking_avg: number | null;
   conduct_avg: number | null;
@@ -432,7 +433,7 @@ function CertificateFrame({
   verificationQr?: string;
 }) {
   const direction = resolveTeachingDocumentSignatories(institution.settings_json, {
-    academicYear, classIds: [candidate.class_id], institutionHeadName: institution.institution_head_name,
+    academicYear, classIds: [candidate.class_id], tracks: candidate.teaching_track ? [candidate.teaching_track] : undefined, institutionHeadName: institution.institution_head_name,
     institutionHeadTitle: institution.institution_head_title,
   });
   const distinctionLabel =
@@ -604,6 +605,7 @@ function PodiumSheet({
 }) {
   const direction = resolveTeachingDocumentSignatories(institution.settings_json, {
     academicYear, classIds: [...new Set(candidates.map(candidate => candidate.class_id))],
+    tracks: candidates[0]?.teaching_track ? [candidates[0].teaching_track] : undefined,
     institutionHeadName: institution.institution_head_name, institutionHeadTitle: institution.institution_head_title,
   });
   return (
@@ -812,7 +814,7 @@ export default function DistinctionsStudentsPage() {
       if (!bulletin.specialized || bulletin.class?.id !== schoolClass.id) throw Error("Résultats officiels du primaire indisponibles.");
       const students = primaryDistinctionRows(bulletin.specialized, primaryTrack);
       if (!students.length) throw Error("Aucun élève pour ce cursus : " + schoolClass.label);
-      return {classInfo:{...schoolClass,label:schoolClass.label + " · " + (primaryTrack === "french" ? "Français" : "Arabe")},subjects:[],students};
+      return {classInfo:{...schoolClass,label:schoolClass.label.toLocaleLowerCase("fr").includes(primaryTrack === "french" ? "français" : "arabe") ? schoolClass.label : schoolClass.label + " · " + (primaryTrack === "french" ? "Français" : "Arabe")},subjects:[],students};
     }
     const bulletinParams = new URLSearchParams({
       class_id: schoolClass.id,
@@ -958,6 +960,7 @@ export default function DistinctionsStudentsPage() {
           class_level: primaryContext ? (classId ? loaded.classInfo.label : promotionLevel + " · " + (primaryTrack === "french" ? "Français" : "Arabe")) : mode === "general" ? promotionLevel : loaded.classInfo.level || null,
           promotion_key: promotionKey,
           average_denominator: primaryContext ? 10 : 20,
+          teaching_track: primaryContext ? primaryTrack : undefined,
           general_avg: general,
           ranking_avg: ranking,
           conduct_avg: conduct,
@@ -1114,6 +1117,7 @@ export default function DistinctionsStudentsPage() {
               general_avg: winner.general_avg,
               ranking_avg: winner.ranking_avg,
               average_denominator: winner.average_denominator || 20,
+              teaching_track: winner.teaching_track || null,
               conduct_avg: winner.conduct_avg,
               tier: winner.tier,
               honour_rank: winner.honour_rank,
