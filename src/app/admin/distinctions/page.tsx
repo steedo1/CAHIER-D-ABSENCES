@@ -5,6 +5,11 @@ import { resolveTeachingDocumentSignatories } from "@/lib/franco-arabic-document
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import EducationScopeFilter from "@/components/admin/EducationScopeFilter";
+import { parseSchoolCyclesSettings, resolveSchoolCycleForClass, type TeachingTrack } from "@/lib/school-cycles";
+import { readPrimaryEventsCatalog } from "@/lib/grades/primary-evaluation-events";
+import { readStudentProgramSettings } from "@/lib/school-student-programs";
+import { primaryDistinctionRows } from "@/lib/primary-distinction-results";
+import type { SpecializedBulletinPayload } from "@/lib/server/specialized-bulletin";
 import {
   classMatchesEducationScope,
   DEFAULT_EDUCATION_SCOPE,
@@ -127,6 +132,7 @@ type BulletinResponse = {
   };
   subjects?: BulletinSubject[];
   items?: BulletinItem[];
+  specialized?: SpecializedBulletinPayload;
 };
 
 type ConductItem = {
@@ -167,6 +173,7 @@ type Candidate = {
   class_label: string;
   class_level?: string | null;
   promotion_key: string;
+  average_denominator?: 10 | 20;
   general_avg: number | null;
   ranking_avg: number | null;
   conduct_avg: number | null;
@@ -432,7 +439,7 @@ function CertificateFrame({
     mode === "individual"
       ? tierShortLabel(candidate.tier)
       : palmaresRankLabel(mode, candidate.honour_rank);
-  const averageLabel = mode === "science" ? "Moy. scientifique" : mode === "literature" ? "Moy. littéraire" : "Moyenne /20";
+  const averageLabel = mode === "science" ? "Moy. scientifique" : mode === "literature" ? "Moy. littéraire" : "Moyenne /" + (candidate.average_denominator || 20);
   const displayedAverage = mode === "individual" ? candidate.general_avg : candidate.ranking_avg;
   return (
     <section className="print-sheet certificate-sheet relative mx-auto overflow-hidden bg-[#fffdf7] p-[13mm] text-slate-900 shadow-2xl print:shadow-none">
@@ -472,7 +479,7 @@ function CertificateFrame({
           <div className="certificate-score grid h-32 w-32 place-items-center rounded-full border-[7px] border-double border-amber-600 bg-gradient-to-br from-amber-50 to-amber-100 text-center shadow-lg">
             <div>
               <Crown className="mx-auto h-8 w-8 text-amber-700" />
-              <div className="mt-1 text-2xl font-black text-slate-950">{formatAverage(displayedAverage)}</div>
+              <div className="mt-1 text-2xl font-black text-slate-950">{formatAverage(displayedAverage === null ? null : displayedAverage * (candidate.average_denominator || 20) / 20)}</div>
               <div className="text-[10px] font-black uppercase tracking-wide text-slate-500">{averageLabel}</div>
             </div>
           </div>
@@ -560,7 +567,7 @@ function PodiumCard({
       <p className="mt-1 text-[10px] font-bold uppercase tracking-wide text-slate-600">Classe : {candidate.class_label}</p>
       <div className="mt-2 w-full rounded-xl bg-slate-950 px-2 py-1.5 text-white">
         <div className="text-[9px] font-black uppercase tracking-[0.16em] text-slate-300">{label}</div>
-        <div className="mt-0.5 text-xl font-black">{formatAverage(candidate.ranking_avg)} / 20</div>
+        <div className="mt-0.5 text-xl font-black">{formatAverage(candidate.ranking_avg === null ? null : candidate.ranking_avg * (candidate.average_denominator || 20) / 20)} / {candidate.average_denominator || 20}</div>
       </div>
       <div className="mt-2 grid w-full grid-cols-2 gap-2 text-xs">
         <div className="rounded-xl bg-slate-100 px-2 py-2"><span className="block text-[9px] font-bold uppercase text-slate-500">Conduite</span><strong>{formatAverage(candidate.conduct_avg)}</strong></div>
@@ -668,6 +675,11 @@ export default function DistinctionsStudentsPage() {
   const [settings, setSettings] = useState<DistinctionSettings>(() => normalizeDistinctionSettings(null));
   const [settingsSourceLabel, setSettingsSourceLabel] = useState("Règles générales Mon Cahier");
   const [academicYear, setAcademicYear] = useState("");
+  const [primaryContext, setPrimaryContext] = useState(false);
+  const [primaryTrack, setPrimaryTrack] = useState<TeachingTrack>("french");
+  const schoolCycles = useMemo(() => parseSchoolCyclesSettings(institution.settings_json), [institution.settings_json]);
+  const primaryEnabled = schoolCycles.enabled && schoolCycles.enabledCycles.includes("primary");
+  const primaryTracks = schoolCycles.teachingTracksByCycle.primary || [];
   const [periodId, setPeriodId] = useState("");
   const [educationScope, setEducationScope] =
     useState<EducationScopeValue>(DEFAULT_EDUCATION_SCOPE);
@@ -703,6 +715,11 @@ export default function DistinctionsStudentsPage() {
         setClasses(nextClasses);
         setYears(nextYears);
         setInstitution(institutionData);
+        const cycles = parseSchoolCyclesSettings(institutionData.settings_json);
+        if (cycles.enabled && cycles.enabledCycles.includes("primary")) {
+          setPrimaryContext(true);
+          setPrimaryTrack((cycles.teachingTracksByCycle.primary || [])[0] || "french");
+        }
         setSettings(normalizeDistinctionSettings(settingsData.settings));
         setSettingsSourceLabel(String(settingsData.source_label || (settingsData.source === "institution" ? "Règles personnalisées de l’établissement" : "Règles générales Mon Cahier")));
         setAcademicYear(currentYear);
@@ -719,6 +736,16 @@ export default function DistinctionsStudentsPage() {
 
   useEffect(() => {
     if (!academicYear) return;
+    if (primaryContext) {
+      const events = (readPrimaryEventsCatalog(institution.settings_json).years[academicYear]?.events || [])
+        .filter(e => e.tracks.includes(primaryTrack) && e.kind === "official" && (!level || e.levels.some(v => v === level)))
+        .sort((a,b) => a.date.localeCompare(b.date));
+      const nextPeriods = events.map(e => ({ id: e.code, code: e.code, academic_year: academicYear, label: e.label, start_date: e.date, end_date: e.date }));
+      const today = new Date().toISOString().slice(0,10);
+      setPeriods(nextPeriods);
+      setPeriodId([...nextPeriods].reverse().find(e => e.start_date <= today)?.id || nextPeriods[0]?.id || "");
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -749,13 +776,18 @@ export default function DistinctionsStudentsPage() {
     return () => {
       cancelled = true;
     };
-  }, [academicYear, classId, classes, educationScope]);
+  }, [academicYear, classId, classes, educationScope, primaryContext, primaryTrack, institution.settings_json, level]);
 
   const yearClasses = useMemo(
     () => classes.filter((schoolClass) => !academicYear || String(schoolClass.academic_year || "") === academicYear),
     [classes, academicYear],
   );
 
+  const primaryClasses = useMemo(() => {
+    const policies = readStudentProgramSettings(institution.settings_json).years[academicYear]?.classes || {};
+    return yearClasses.filter(c => resolveSchoolCycleForClass(c,schoolCycles) === "primary" &&
+      (policies[c.id] ? policies[c.id].tracks.includes(primaryTrack) : primaryTracks.length === 1 && primaryTracks.includes(primaryTrack)));
+  }, [yearClasses, institution.settings_json, academicYear, schoolCycles, primaryTrack, primaryTracks]);
   const levelClasses = useMemo(
     () =>
       yearClasses
@@ -773,6 +805,14 @@ export default function DistinctionsStudentsPage() {
 
   async function fetchClassResult(schoolClass: SchoolClass): Promise<LoadedClass> {
     if (!selectedPeriod?.start_date || !selectedPeriod?.end_date) throw new Error("La période sélectionnée n’a pas de dates complètes.");
+    if (primaryContext) {
+      const params = new URLSearchParams({class_id: schoolClass.id, academic_year: academicYear, primary_event_code: selectedPeriod.code || "", export_light: "1"});
+      const bulletin = await readJson<BulletinResponse>(await fetch("/api/admin/grades/bulletin?" + params.toString(), {cache:"no-store"}));
+      if (!bulletin.specialized || bulletin.class?.id !== schoolClass.id) throw Error("Résultats officiels du primaire indisponibles.");
+      const students = primaryDistinctionRows(bulletin.specialized, primaryTrack);
+      if (!students.length) throw Error("Aucun élève pour ce cursus : " + schoolClass.label);
+      return {classInfo:{...schoolClass,label:schoolClass.label + " · " + (primaryTrack === "french" ? "Français" : "Arabe")},subjects:[],students};
+    }
     const bulletinParams = new URLSearchParams({
       class_id: schoolClass.id,
       from: selectedPeriod.start_date,
@@ -831,7 +871,8 @@ export default function DistinctionsStudentsPage() {
     }
 
     const targetClasses =
-      mode === "general"
+      primaryContext ? primaryClasses.filter(c => (!level || c.level === level) && (!classId || c.id === classId))
+        : mode === "general"
         ? levelClasses
         : levelClasses.filter((schoolClass) => schoolClass.id === classId);
 
@@ -847,6 +888,10 @@ export default function DistinctionsStudentsPage() {
         const chunk = targetClasses.slice(index, index + 4);
         const rows = await Promise.all(chunk.map(fetchClassResult));
         results.push(...rows);
+      }
+      if (primaryContext) {
+        const ids = results.flatMap(c => c.students.map(s => s.student_id));
+        if (new Set(ids).size !== ids.length) throw Error("Un élève est inscrit dans plusieurs classes de ce cursus. Vérifiez les affectations.");
       }
       setLoadedClasses(results);
       setNotice(`${results.length} classe(s) analysée(s). Les bénéficiaires ont été déterminés automatiquement.`);
@@ -888,7 +933,7 @@ export default function DistinctionsStudentsPage() {
 
         // Le podium est un classement académique, indépendant des seuils du tableau d'honneur.
         const promotionLevel = safeText(student.ranking_series || student.official_track_code || loaded.classInfo.level, loaded.classInfo.label);
-        const promotionKey = [loaded.classInfo.education_type || "general_secondary", loaded.classInfo.formation_code || "", promotionLevel].join(":");
+        const promotionKey = primaryContext ? ["primary", primaryTrack, classId || promotionLevel].join(":") : [loaded.classInfo.education_type || "general_secondary", loaded.classInfo.formation_code || "", promotionLevel].join(":");
         const hasValidAverage = ranking !== null && ranking >= 0 && ranking <= 20;
         const familyMode = mode === "science" || mode === "literature";
         const academicReasons = !hasValidAverage
@@ -908,8 +953,9 @@ export default function DistinctionsStudentsPage() {
           photo_url: student.photo_url || null,
           class_id: loaded.classInfo.id,
           class_label: loaded.classInfo.label,
-          class_level: mode === "general" ? promotionLevel : loaded.classInfo.level || null,
+          class_level: primaryContext ? (classId ? loaded.classInfo.label : promotionLevel + " · " + (primaryTrack === "french" ? "Français" : "Arabe")) : mode === "general" ? promotionLevel : loaded.classInfo.level || null,
           promotion_key: promotionKey,
+          average_denominator: primaryContext ? 10 : 20,
           general_avg: general,
           ranking_avg: ranking,
           conduct_avg: conduct,
@@ -925,7 +971,7 @@ export default function DistinctionsStudentsPage() {
       }
     }
     return rows;
-  }, [loadedClasses, mode, settings]);
+  }, [loadedClasses, mode, settings, primaryContext, primaryTrack, classId]);
 
   const rankedCandidates = useMemo(() => {
     if (mode === "individual") return candidates;
@@ -1048,7 +1094,7 @@ export default function DistinctionsStudentsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           category: `students_${mode}`,
-          title: `${MODE_LABELS[mode]} — ${safeText(selectedPeriod.label || selectedPeriod.short_label, "Période")}`,
+          title: `${MODE_LABELS[mode]} — ${safeText(selectedPeriod.label || selectedPeriod.short_label, "Période")}${primaryContext ? " · " + (primaryTrack === "french" ? "Français" : "Arabe") : ""}`,
           academic_year: academicYear,
           period_code: selectedPeriod.code || null,
           date_from: selectedPeriod.start_date || null,
@@ -1065,6 +1111,7 @@ export default function DistinctionsStudentsPage() {
               class_label: winner.class_label,
               general_avg: winner.general_avg,
               ranking_avg: winner.ranking_avg,
+              average_denominator: winner.average_denominator || 20,
               conduct_avg: winner.conduct_avg,
               tier: winner.tier,
               honour_rank: winner.honour_rank,
@@ -1230,8 +1277,16 @@ export default function DistinctionsStudentsPage() {
           </div>
         </section>
 
+        {primaryEnabled && <div className="mt-5 flex flex-wrap gap-3 rounded-xl border bg-white p-4">
+          <label className="font-semibold">Cycle <select className="ml-2 rounded border p-2" value={primaryContext ? "primary" : "other"} onChange={e=>{setPrimaryContext(e.target.value === "primary");setMode("general");setEducationScope(DEFAULT_EDUCATION_SCOPE);setLoadedClasses([]);setPeriodId("");}}>
+            <option value="primary">Primaire</option>{schoolCycles.enabledCycles.includes("secondary") && <option value="other">Secondaire</option>}
+          </select></label>
+          {primaryContext && <label className="font-semibold">Cursus <select className="ml-2 rounded border p-2" value={primaryTrack} onChange={e=>{setPrimaryTrack(e.target.value as TeachingTrack);setEducationScope(DEFAULT_EDUCATION_SCOPE);setLoadedClasses([]);setPeriodId("");}}>
+            {primaryTracks.map(t=><option key={t} value={t}>{t==="french"?"Français":"Arabe"}</option>)}
+          </select></label>}
+        </div>}
         <section className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          {(Object.keys(MODE_LABELS) as StudentPalmaresMode[]).map((itemMode) => {
+          {(Object.keys(MODE_LABELS) as StudentPalmaresMode[]).filter(itemMode=>!primaryContext || itemMode==="general").map((itemMode) => {
             const Icon = itemMode === "individual" ? Award : itemMode === "general" ? Trophy : itemMode === "science" ? Star : BookOpen;
             const active = mode === itemMode;
             return (
@@ -1260,7 +1315,14 @@ export default function DistinctionsStudentsPage() {
         </section>
 
         <section className="mt-6 rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm lg:p-6">
-          <EducationScopeFilter
+          {primaryContext ? <div className="grid gap-3 md:grid-cols-2">
+            <label className="font-semibold">Niveau<select className="mt-1 block w-full rounded border p-2" value={level} onChange={e=>{setEducationScope(v=>({...v,levelCode:e.target.value,classId:""}));setLoadedClasses([]);}}>
+              <option value="">Tous les niveaux</option>{["CP1","CP2","CE1","CE2","CM1","CM2"].filter(v=>primaryClasses.some(c=>c.level===v)).map(v=><option key={v}>{v}</option>)}
+            </select></label>
+            <label className="font-semibold">Classe<select className="mt-1 block w-full rounded border p-2" value={classId} onChange={e=>{setEducationScope(v=>({...v,classId:e.target.value}));setLoadedClasses([]);}}>
+              <option value="">Toutes les classes du niveau</option>{primaryClasses.filter(c=>!level||c.level===level).map(c=><option key={c.id} value={c.id}>{c.label}</option>)}
+            </select></label>
+          </div> : <EducationScopeFilter
             value={educationScope}
             onChange={(value) => {
               setEducationScope(value);
@@ -1270,7 +1332,7 @@ export default function DistinctionsStudentsPage() {
             classes={yearClasses}
             showClass={mode !== "general"}
             title="Contexte du palmarès"
-          />
+          />}
 
           <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <label className="block">
@@ -1289,7 +1351,7 @@ export default function DistinctionsStudentsPage() {
               <div className="block xl:col-span-1">
                 <span className="text-xs font-black uppercase tracking-wide text-slate-500">Portée</span>
                 <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 font-semibold text-amber-900">
-                  {level ? "Toutes les classes du niveau seront prises en compte." : "Toutes les promotions de la sélection seront prises en compte."}
+                  {primaryContext && classId ? "La classe sélectionnée sera prise en compte." : level ? "Toutes les classes du niveau seront prises en compte." : "Toutes les promotions de la sélection seront prises en compte."}
                 </div>
               </div>
             ) : null}
@@ -1355,7 +1417,7 @@ export default function DistinctionsStudentsPage() {
                         <tr key={`${candidate.class_id}-${candidate.student_id}`} className={candidate.status === "eligible" ? "bg-white" : "bg-slate-50/70"}>
                           <td className="px-4 py-3 font-bold text-slate-950">{candidate.full_name}<div className="mt-1 text-xs font-normal text-slate-500">{candidate.reasons.join(" · ")}</div></td>
                           <td className="px-4 py-3 font-semibold text-slate-700">{candidate.class_label}</td>
-                          <td className="px-4 py-3 font-black text-slate-900">{formatAverage(candidate.ranking_avg)}</td>
+                          <td className="px-4 py-3 font-black text-slate-900">{formatAverage(candidate.ranking_avg === null ? null : candidate.ranking_avg * (candidate.average_denominator || 20) / 20)}{primaryContext ? " / 10" : ""}</td>
                           <td className="px-4 py-3 font-black text-slate-900">{mode === "individual" ? "—" : candidate.honour_rank ? `${candidate.honour_rank}${candidate.honour_rank === 1 ? "er" : "e"}` : "—"}</td>
                           <td className="px-4 py-3 font-black text-slate-900">{formatAverage(candidate.conduct_avg)}</td>
                           <td className="px-4 py-3 text-xs font-bold text-amber-800">{mode !== "individual" ? palmaresRankLabel(mode, candidate.honour_rank) : candidate.tier ? DISTINCTION_TIER_LABELS[candidate.tier] : "—"}</td>
