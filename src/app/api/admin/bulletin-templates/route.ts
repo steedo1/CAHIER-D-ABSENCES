@@ -17,7 +17,7 @@ import {
   type SchoolCyclesSettings,
   type TeachingTrack,
 } from "@/lib/school-cycles";
-import { schoolSettingsRevision, writeSchoolSettings } from "@/lib/school-settings-write";
+import { schoolSettingsRevision, writeSchoolSettings, writeBulletinSchoolSettings } from "@/lib/school-settings-write";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -148,7 +148,7 @@ export async function PUT(req: NextRequest) {
   const reporting = incoming.enabled ? incoming
     : { ...readFrancoArabicReportsForEditing(oldSettings), enabled: false };
   const next = { ...oldSettings, [FRANCO_ARABIC_REPORTS_SETTINGS_KEY]: reporting };
-  const updated = await writeSchoolSettings(auth.service, auth.institutionId, school.settings_json, next);
+  const updated = await writeBulletinSchoolSettings(auth.service, auth.institutionId, school.settings_json, next);
   if ("error" in updated) return json({ error: updated.error }, updated.status);
   return json({ ok: true, reporting, revision: updated.revision });
 }

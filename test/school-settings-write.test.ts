@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mergeGeneralSchoolSettings, schoolSettingsRevision, writeSchoolSettings } from "../src/lib/school-settings-write";
+import { mergeGeneralSchoolSettings, schoolSettingsRevision, writeSchoolSettings, writeBulletinSchoolSettings } from "../src/lib/school-settings-write";
 import { mergeSchoolCycleProvisioning, readSchoolCycleProvisioning } from "../src/lib/school-cycle-provisioning";
 import { parseSchoolCyclesSettings, SCHOOL_CYCLES_SETTINGS_KEY as key } from "../src/lib/school-cycles";
 import { readFrancoArabicReportsForEditing, parseFrancoArabicReportsSettings } from "../src/lib/franco-arabic-reporting";
@@ -81,4 +81,23 @@ test("a suspended bulletin policy remains editable without enabling any calculat
   assert.equal(parseFrancoArabicReportsSettings(root).scales.length, 0);
   assert.equal(readFrancoArabicReportsForEditing(root).scales.length, 1);
   assert.equal(readFrancoArabicReportsForEditing(root).enabled, false);
+});
+
+test("bulletin CAS sends a large full settings snapshot in the RPC body, preserving concurrency checks", async () => {
+  const previous = { ...stored, large: "x".repeat(36000) };
+  const next = { ...previous, franco_arabic_reports_v1: { scales: [] } };
+  let outcome: { data: boolean | null; error: unknown } = { data: true, error: null };
+  let calls = 0;
+  const service = { async rpc(name: string, args: unknown) {
+    calls++;
+    assert.equal(name, "compare_and_swap_institution_settings");
+    assert.deepEqual(args, { p_institution_id: "school-a", p_expected: previous, p_next: next });
+    return outcome;
+  } } as unknown as SupabaseClient;
+  assert.deepEqual(await writeBulletinSchoolSettings(service, "school-a", previous, next), { revision: schoolSettingsRevision(next) });
+  outcome = { data: false, error: null };
+  assert.deepEqual(await writeBulletinSchoolSettings(service, "school-a", previous, next), { error: "settings_changed_reload_required", status: 409 });
+  outcome = { data: null, error: new Error("database unavailable") };
+  assert.deepEqual(await writeBulletinSchoolSettings(service, "school-a", previous, next), { error: "save_failed", status: 503 });
+  assert.equal(calls, 3);
 });
