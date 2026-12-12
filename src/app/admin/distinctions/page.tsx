@@ -8,7 +8,7 @@ import EducationScopeFilter from "@/components/admin/EducationScopeFilter";
 import { parseSchoolCyclesSettings, resolveSchoolCycleForClass, type TeachingTrack } from "@/lib/school-cycles";
 import { readPrimaryEventsCatalog } from "@/lib/grades/primary-evaluation-events";
 import { readStudentProgramSettings } from "@/lib/school-student-programs";
-import { primaryDistinctionRows } from "@/lib/primary-distinction-results";
+import { primaryDistinctionRows, primaryAcademicHonour } from "@/lib/primary-distinction-results";
 import type { SpecializedBulletinPayload } from "@/lib/server/specialized-bulletin";
 import {
   classMatchesEducationScope,
@@ -175,6 +175,7 @@ type Candidate = {
   promotion_key: string;
   average_denominator?: 10 | 20;
   teaching_track?: TeachingTrack;
+  academic_only?: boolean;
   general_avg: number | null;
   ranking_avg: number | null;
   conduct_avg: number | null;
@@ -474,7 +475,7 @@ function CertificateFrame({
             <h2 className="mt-2 font-serif text-[32px] font-black leading-tight text-slate-950">{candidate.full_name}</h2>
             <p className="mt-3 text-lg font-bold text-slate-700">Classe de {candidate.class_label}</p>
             <p className="mt-5 text-[15px] leading-relaxed text-slate-600">
-              {mode === "individual" ? "En reconnaissance de ses résultats, de sa conduite exemplaire et de son engagement constant au cours de la période." : "En reconnaissance de ses résultats académiques et de son classement au cours de la période."}
+              {mode === "individual" ? (candidate.academic_only ? "En reconnaissance de ses résultats académiques au cours de la composition." : "En reconnaissance de ses résultats, de sa conduite exemplaire et de son engagement constant au cours de la période.") : "En reconnaissance de ses résultats académiques et de son classement au cours de la période."}
             </p>
           </div>
           <div className="certificate-score grid h-32 w-32 place-items-center rounded-full border-[7px] border-double border-amber-600 bg-gradient-to-br from-amber-50 to-amber-100 text-center shadow-lg">
@@ -679,6 +680,7 @@ export default function DistinctionsStudentsPage() {
   const [academicYear, setAcademicYear] = useState("");
   const [primaryContext, setPrimaryContext] = useState(false);
   const [primaryTrack, setPrimaryTrack] = useState<TeachingTrack>("french");
+  const [academicOnly, setAcademicOnly] = useState(false);
   const schoolCycles = useMemo(() => parseSchoolCyclesSettings(institution.settings_json), [institution.settings_json]);
   const primaryEnabled = schoolCycles.enabled && schoolCycles.enabledCycles.includes("primary");
   const primaryTracks = schoolCycles.teachingTracksByCycle.primary || [];
@@ -868,7 +870,7 @@ export default function DistinctionsStudentsPage() {
       setError("Choisis une période possédant une date de début et une date de fin.");
       return;
     }
-    if (!level && mode !== "general") {
+    if (!primaryContext && !level && mode !== "general") {
       setError("Choisis une année de formation ou un niveau.");
       return;
     }
@@ -884,6 +886,10 @@ export default function DistinctionsStudentsPage() {
       return;
     }
 
+    if (primaryContext && mode === "individual" && !academicOnly) {
+      setError("Confirmez la règle de mérite académique sans conduite pour cette composition.");
+      return;
+    }
     setGenerating(true);
     try {
       const results: LoadedClass[] = [];
@@ -925,7 +931,9 @@ export default function DistinctionsStudentsPage() {
           familyRequired = family.required;
         }
 
-        const eligibility = evaluateStudentEligibility(
+        const eligibility = primaryContext && mode === "individual" && academicOnly
+          ? primaryAcademicHonour(general, student.coverage_is_complete === true, settings.students)
+          : evaluateStudentEligibility(
           {
             average: general,
             conduct,
@@ -961,6 +969,7 @@ export default function DistinctionsStudentsPage() {
           promotion_key: promotionKey,
           average_denominator: primaryContext ? 10 : 20,
           teaching_track: primaryContext ? primaryTrack : undefined,
+          academic_only: primaryContext && mode === "individual" && academicOnly,
           general_avg: general,
           ranking_avg: ranking,
           conduct_avg: conduct,
@@ -976,7 +985,7 @@ export default function DistinctionsStudentsPage() {
       }
     }
     return rows;
-  }, [loadedClasses, mode, settings, primaryContext, primaryTrack, classId]);
+  }, [loadedClasses, mode, settings, primaryContext, primaryTrack, classId, academicOnly]);
 
   const rankedCandidates = useMemo(() => {
     if (mode === "individual") return candidates;
@@ -1109,6 +1118,7 @@ export default function DistinctionsStudentsPage() {
           snapshot: {
             mode,
             level,
+            ...(primaryContext ? { teaching_track: primaryTrack, academic_only: mode === "individual" && academicOnly, academic_thresholds_10: Object.fromEntries(Object.entries(settings.students.tiers).map(([key,rule])=>[key,rule.average_min/2])) } : {}),
             recipients: winners.map((winner) => ({
               student_id: winner.student_id,
               full_name: winner.full_name,
@@ -1118,6 +1128,7 @@ export default function DistinctionsStudentsPage() {
               ranking_avg: winner.ranking_avg,
               average_denominator: winner.average_denominator || 20,
               teaching_track: winner.teaching_track || null,
+              academic_only: winner.academic_only === true,
               conduct_avg: winner.conduct_avg,
               tier: winner.tier,
               honour_rank: winner.honour_rank,
@@ -1278,21 +1289,21 @@ export default function DistinctionsStudentsPage() {
             <div className="rounded-2xl border border-white/10 bg-white/5 px-5 py-4 text-sm">
               <div className="text-xs font-black uppercase tracking-wide text-slate-400">Règles appliquées</div>
               <div className="mt-1 font-bold text-white">{settingsSourceLabel}</div>
-              <div className="mt-1 text-xs text-slate-400">{mode === "individual" ? "Règles de mérite et de conduite." : "Classement académique selon les moyennes."}</div>
+              <div className="mt-1 text-xs text-slate-400">{mode === "individual" ? (primaryContext ? "Mérite académique sur 10, à valider." : "Règles de mérite et de conduite.") : "Classement académique selon les moyennes."}</div>
             </div>
           </div>
         </section>
 
         {primaryEnabled && <div className="mt-5 flex flex-wrap gap-3 rounded-xl border bg-white p-4">
-          <label className="font-semibold">Cycle <select className="ml-2 rounded border p-2" value={primaryContext ? "primary" : "other"} disabled={generating||saving} onChange={e=>{setPrimaryContext(e.target.value === "primary");setMode("general");setEducationScope(DEFAULT_EDUCATION_SCOPE);setLoadedClasses([]);setPeriodId("");}}>
+          <label className="font-semibold">Cycle <select className="ml-2 rounded border p-2" value={primaryContext ? "primary" : "other"} disabled={generating||saving} onChange={e=>{setPrimaryContext(e.target.value === "primary");setAcademicOnly(false);setMode("general");setEducationScope(DEFAULT_EDUCATION_SCOPE);setLoadedClasses([]);setPeriodId("");}}>
             <option value="primary">Primaire</option>{schoolCycles.enabledCycles.includes("secondary") && <option value="other">Secondaire</option>}
           </select></label>
-          {primaryContext && <label className="font-semibold">Cursus <select className="ml-2 rounded border p-2" value={primaryTrack} disabled={generating||saving} onChange={e=>{setPrimaryTrack(e.target.value as TeachingTrack);setEducationScope(DEFAULT_EDUCATION_SCOPE);setLoadedClasses([]);setPeriodId("");}}>
+          {primaryContext && <label className="font-semibold">Cursus <select className="ml-2 rounded border p-2" value={primaryTrack} disabled={generating||saving} onChange={e=>{setPrimaryTrack(e.target.value as TeachingTrack);setAcademicOnly(false);setEducationScope(DEFAULT_EDUCATION_SCOPE);setLoadedClasses([]);setPeriodId("");}}>
             {primaryTracks.map(t=><option key={t} value={t}>{t==="french"?"Français":"Arabe"}</option>)}
           </select></label>}
         </div>}
         <section className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          {(Object.keys(MODE_LABELS) as StudentPalmaresMode[]).filter(itemMode=>!primaryContext || itemMode==="general").map((itemMode) => {
+          {(Object.keys(MODE_LABELS) as StudentPalmaresMode[]).filter(itemMode=>!primaryContext || itemMode==="general" || itemMode==="individual").map((itemMode) => {
             const Icon = itemMode === "individual" ? Award : itemMode === "general" ? Trophy : itemMode === "science" ? Star : BookOpen;
             const active = mode === itemMode;
             return (
@@ -1312,7 +1323,7 @@ export default function DistinctionsStudentsPage() {
                   <span className={`grid h-10 w-10 place-items-center rounded-xl ${active ? "bg-amber-600 text-white" : "bg-slate-100 text-slate-600"}`}><Icon className="h-5 w-5" /></span>
                   <div>
                     <div className="font-black text-slate-950">{MODE_LABELS[itemMode]}</div>
-                    <div className="mt-1 text-xs leading-snug text-slate-500">{MODE_DESCRIPTIONS[itemMode]}</div>
+                    <div className="mt-1 text-xs leading-snug text-slate-500">{primaryContext && itemMode==="individual" ? "Mérite académique selon les seuils choisis par l’établissement." : MODE_DESCRIPTIONS[itemMode]}</div>
                   </div>
                 </div>
               </button>
@@ -1340,6 +1351,10 @@ export default function DistinctionsStudentsPage() {
             title="Contexte du palmarès"
           />}
 
+          {primaryContext && mode === "individual" && <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
+            <p className="font-bold">Seuils académiques sur 10 : encouragements {settings.students.tiers.encouragement.average_min/2} · félicitations {settings.students.tiers.felicitations.average_min/2} · excellence {settings.students.tiers.excellence.average_min/2}.</p>
+            <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={academicOnly} disabled={generating||saving} onChange={e=>{setAcademicOnly(e.target.checked);setLoadedClasses([]);setPublicationId("");setVerificationCodes({});setVerificationQrs({});}}/> L’établissement valide le mérite académique seul pour cette composition (sans note de conduite).</label>
+          </div>}
           <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <label className="block">
               <span className="text-xs font-black uppercase tracking-wide text-slate-500">Année scolaire</span>
@@ -1349,7 +1364,7 @@ export default function DistinctionsStudentsPage() {
             </label>
             <label className="block">
               <span className="text-xs font-black uppercase tracking-wide text-slate-500">Période</span>
-              <select value={periodId} disabled={primaryContext&&(generating||saving)} onChange={(event) => { setPeriodId(event.target.value); setLoadedClasses([]); }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-semibold text-slate-900">
+              <select value={periodId} disabled={primaryContext&&(generating||saving)} onChange={(event) => { setPeriodId(event.target.value); setAcademicOnly(false); setLoadedClasses([]); }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-semibold text-slate-900">
                 {periods.map((period) => <option key={period.id} value={period.id}>{period.label || period.short_label || period.code}</option>)}
               </select>
             </label>
@@ -1362,7 +1377,7 @@ export default function DistinctionsStudentsPage() {
               </div>
             ) : null}
             <div className="flex items-end">
-              <button type="button" onClick={generate} disabled={generating || !periodId || (mode !== "general" && !classId)} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-3 font-black text-white shadow-lg transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="button" onClick={generate} disabled={generating || !periodId || (!primaryContext && mode !== "general" && !classId) || (primaryContext && mode === "individual" && !academicOnly)} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-3 font-black text-white shadow-lg transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">
                 {generating ? <Loader2 className="h-5 w-5 animate-spin" /> : <RefreshCw className="h-5 w-5" />}
                 {generating ? "Analyse en cours…" : "Analyser et générer"}
               </button>
