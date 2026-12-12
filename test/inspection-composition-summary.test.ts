@@ -37,7 +37,7 @@ test("le nom demandé est réservé aux deux fiches et non aux autres établisse
   assert.match(buildCompositionSummaryHtml({...school,schoolName:"EPV Les Étoiles",dimbokro:false},report,"1","YAMOUSSOUKRO"),/EPV Les Étoiles/);
 });
 
-import { primaryDistinctionRows } from "../src/lib/primary-distinction-results";
+import { primaryDistinctionRows, primaryAcademicHonour } from "../src/lib/primary-distinction-results";
 import type { SpecializedBulletinPayload } from "../src/lib/server/specialized-bulletin";
 test("palmarès primaire : sépare les cursus, conserve le vrai zéro et refuse les moyennes incomplètes",()=>{
   const base={engine:"specialized",cycle:"primary",programs:["french","arabic"],documents:[
@@ -48,4 +48,15 @@ test("palmarès primaire : sépare les cursus, conserve le vrai zéro et refuse 
   assert.deepEqual(primaryDistinctionRows(base,"french").map(r=>[r.student_id,r.general_avg,r.coverage_is_complete]),[["a",17,true],["b",null,false]]);
   assert.deepEqual(primaryDistinctionRows(base,"arabic").map(r=>[r.student_id,r.general_avg,r.coverage_is_complete]),[["a",0,true],["c",null,false]]);
   assert.throws(()=>primaryDistinctionRows({...base,cycle:"secondary"},"french"));
+});
+
+import { normalizeDistinctionSettings } from "../src/lib/distinctions";
+test("tableau d’honneur primaire : seuils équivalents sur 10, sans conduite fictive",()=>{
+  const settings=normalizeDistinctionSettings(null).students;
+  assert.equal(primaryAcademicHonour(12,true,settings).tier,"encouragement");
+  assert.equal(primaryAcademicHonour(14,true,settings).tier,"felicitations");
+  assert.equal(primaryAcademicHonour(16,true,settings).tier,"excellence");
+  assert.equal(primaryAcademicHonour(11.99,true,settings).status,"ineligible");
+  assert.equal(primaryAcademicHonour(18,false,settings).status,"review");
+  assert.equal(primaryAcademicHonour(18,true,{...settings,independent_absence_limit_enabled:true}).status,"review");
 });
