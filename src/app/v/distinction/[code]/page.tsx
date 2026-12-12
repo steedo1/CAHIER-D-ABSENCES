@@ -58,9 +58,11 @@ export default async function VerifyDistinctionPage(props: any) {
   }
 
   const summary = data.distinction?.summary || {};
+  const denominator = summary.average_denominator === 10 ? 10 : 20;
+  const academicValue = (value: unknown) => value == null ? null : Number(value) * denominator / 20;
   const metrics = [
-    ["Moyenne générale", formatValue(summary.general_avg, " / 20")],
-    ["Moyenne du palmarès", formatValue(summary.ranking_avg, " / 20")],
+    ["Moyenne générale", formatValue(academicValue(summary.general_avg), " / " + denominator)],
+    ["Moyenne du palmarès", formatValue(academicValue(summary.ranking_avg), " / " + denominator)],
     ["Conduite", formatValue(summary.conduct_avg, " / 20")],
     ["Rang", summary.honour_rank ? `${summary.honour_rank}${summary.honour_rank === 1 ? "er" : "e"}` : null],
     ["Score professionnel", formatValue(summary.score, " / 100")],
