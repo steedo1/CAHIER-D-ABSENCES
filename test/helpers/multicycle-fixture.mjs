@@ -150,7 +150,17 @@ export function createMulticycleFixture() {
     email_confirmed_at: "2026-01-01T00:00:00Z", created_at: "2026-01-01T00:00:00Z", identities: [] });
   fixture.users.set(superId, { user: fixture.user(superId, "super@example.invalid"), password: "FixtureOnly2026!" });
   fixture.users.set(legacyAdminId, { user: fixture.user(legacyAdminId, "legacy@example.invalid"), password: "FixtureOnly2026!" });
-  fixture.service = { from: table => new Query(fixture, table) };
+  fixture.service = { from: table => new Query(fixture, table),
+    async rpc(name, args) {
+      if (name !== "compare_and_swap_institution_settings") return { data: null, error: { code: "PGRST202", message: "RPC absent from isolated fixture" } };
+      fixture.calls.push({ table: "institutions", op: "rpc_cas" });
+      const row = fixture.tables.institutions.find(item => item.id === args.p_institution_id);
+      if (!row || !same(row.settings_json ?? null, args.p_expected ?? null)) return { data: false, error: null };
+      if (!args.p_next || typeof args.p_next !== "object" || Array.isArray(args.p_next)) return { data: null, error: { message: "invalid settings document" } };
+      row.settings_json = copy(args.p_next);
+      return { data: true, error: null };
+    },
+  };
   fixture.client = actorId => ({ ...fixture.service, auth: { getUser: async () => ({
     data: { user: fixture.users.get(actorId)?.user ?? null }, error: null,
   }) } });
@@ -226,7 +236,10 @@ export async function startFixtureSupabase(fixture, port = 0) {
         return json(user);
       }
       if (url.pathname === "/auth/v1/logout") return json({});
-      if (url.pathname.startsWith("/rest/v1/rpc/")) return json({ code: "PGRST202", message: "RPC absent from isolated fixture" }, 404);
+      if (url.pathname.startsWith("/rest/v1/rpc/")) {
+        const result = await fixture.service.rpc(url.pathname.slice("/rest/v1/rpc/".length), body);
+        return result.error ? json(result.error, result.error.code === "PGRST202" ? 404 : 400) : json(result.data);
+      }
       if (!url.pathname.startsWith("/rest/v1/")) return json({ error: "fixture_route_not_found" }, 404);
       const table = url.pathname.slice("/rest/v1/".length);
       let query = fixture.service.from(table).select(url.searchParams.get("select"));
