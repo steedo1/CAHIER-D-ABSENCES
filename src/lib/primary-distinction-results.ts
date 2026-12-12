@@ -26,3 +26,22 @@ export function primaryDistinctionRows(payload: SpecializedBulletinPayload, trac
     }];
   });
 }
+
+/** Academic-only honour roll is an explicit school choice, never an inferred
+ * replacement for a missing conduct score. Existing academic thresholds are
+ * stored on /20, so the normalized official primary average is comparable. */
+export function primaryAcademicHonour(
+  average20: number | null,
+  complete: boolean,
+  settings: import("./distinctions").StudentDistinctionSettings,
+): import("./distinctions").StudentEligibilityResult {
+  if (!complete || average20 === null || !Number.isFinite(average20) || average20 < 0 || average20 > 20)
+    return {status:"review",tier:null,reasons:["Résultats officiels incomplets"]};
+  if (settings.independent_absence_limit_enabled)
+    return {status:"review",tier:null,reasons:["Limite d’absences activée : justificatif requis"]};
+  const tiers = ["excellence","felicitations","encouragement"] as const;
+  const tier = tiers.find(key=>average20 >= settings.tiers[key].average_min);
+  return tier ? {status:"eligible",tier,reasons:[]} : {
+    status:"ineligible",tier:null,reasons:["Moyenne inférieure au seuil de mérite ("+(settings.tiers.encouragement.average_min/2).toFixed(2)+"/10)"],
+  };
+}
