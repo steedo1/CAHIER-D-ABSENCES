@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildCompositionSummaryHtml, compositionCounts, inspectionCompositionSchoolName, type CompositionPupil } from "../src/lib/inspection-composition-summary";
-import { buildInspectionCompositionHtml } from "../src/components/admin/InspectionCompositions";
+import { buildInspectionCompositionHtml, defaultInspectionComposition } from "../src/components/admin/InspectionCompositions";
 
 const pupils:CompositionPupil[]=[
   {id:"1",level:"CP1",gender:"G",applicable:true,composed:true,average:5},
@@ -35,4 +35,15 @@ test("le nom demandé est réservé aux deux fiches et non aux autres établisse
   assert.match(summary,/66,67 %/);
   for(const level of ["CP1","CP2","CE1","CE2","CM1","CM2","TOTAL"])assert.match(summary,new RegExp(">"+level+"<"));
   assert.match(buildCompositionSummaryHtml({...school,schoolName:"EPV Les Étoiles",dimbokro:false},report,"1","YAMOUSSOUKRO"),/EPV Les Étoiles/);
+});
+
+test("le tableau statistique sélectionne la dernière composition passée du cursus",()=>{
+  const events=[
+    {...event,code:"COMP1",date:"2026-12-10",tracks:["french","arabic"]},
+    {...event,code:"COMP2",date:"2027-02-04",tracks:["french","arabic"]},
+    {...event,code:"INTERNAL_FR",date:"2026-12-11",tracks:["french"]},
+  ];
+  assert.equal(defaultInspectionComposition(events.filter(e=>e.tracks.includes("arabic")),"2026-12-12"),"COMP1");
+  assert.equal(defaultInspectionComposition(events.filter(e=>e.tracks.includes("french")),"2026-12-12"),"INTERNAL_FR");
+  assert.equal(defaultInspectionComposition(events.filter(e=>e.tracks.includes("arabic")),"2027-02-04"),"COMP2");
 });

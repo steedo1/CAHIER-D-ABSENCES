@@ -4,8 +4,10 @@ import { FileSpreadsheet,Printer } from "lucide-react";
 import type { InspectionSchool } from "@/lib/inspection-effectifs-dimbokro";
 import { buildCompositionSummaryHtml, type CompositionSummary } from "@/lib/inspection-composition-summary";
 
+import { defaultInspectionComposition } from "./InspectionCompositions";
+
 type Track="french"|"arabic";
-type Event={code:string;label:string;date:string;tracks:Track[];levels:string[]};
+type Event={code:string;label:string;date:string;kind:string;tracks:Track[];levels:string[]};
 const dateFr=(d:string)=>d.split("-").reverse().join("/");
 async function load<T>(query=""):Promise<T>{
   const r=await fetch("/api/admin/inspection-composition-summary"+query,{cache:"no-store"});
@@ -31,7 +33,7 @@ export default function InspectionCompositionSummary({school}:{school:Inspection
       setTracks(data.tracks);setTrack(preferred);setEvents(data.events);
       const options=data.events.filter(e=>e.tracks.includes(preferred));
       const today=new Date().toISOString().slice(0,10);
-      setEvent(options.find(e=>e.date>=today)?.code||options[options.length-1]?.code||"");
+      setEvent(defaultInspectionComposition(options,today));
       if(!school.dimbokro)setDrena(data.regionalDirection||"");
     }).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;};
@@ -55,7 +57,7 @@ export default function InspectionCompositionSummary({school}:{school:Inspection
   return <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <div className="flex items-start gap-3"><div className="rounded-xl bg-sky-50 p-3 text-sky-700"><FileSpreadsheet className="h-6 w-6"/></div><div><h2 className="text-lg font-semibold text-slate-900">Tableau statistique des compositions</h2><p className="mt-1 text-sm text-slate-600">CP1 à CM2 · Garçons, filles et total · A4 paysage</p></div></div>
     <div className="mt-5 grid gap-3 md:grid-cols-2">
-      {tracks.length>1&&<label className="text-sm font-medium text-slate-700">Cursus<select className={field} value={track} disabled={busy||loading} onChange={e=>{const next=e.target.value as Track;setTrack(next);setEvent(events.find(v=>v.tracks.includes(next))?.code||"");}}><option value="french">Français</option><option value="arabic">Arabe</option></select></label>}
+      {tracks.length>1&&<label className="text-sm font-medium text-slate-700">Cursus<select className={field} value={track} disabled={busy||loading} onChange={e=>{const next=e.target.value as Track;setTrack(next);setEvent(defaultInspectionComposition(events.filter(v=>v.tracks.includes(next)),new Date().toISOString().slice(0,10)));}}><option value="french">Français</option><option value="arabic">Arabe</option></select></label>}
       <label className="text-sm font-medium text-slate-700">Composition<select className={field} value={event} onChange={e=>setEvent(e.target.value)} disabled={busy||loading}><option value="">Choisir une composition</option>{available.map(e=><option key={e.code} value={e.code}>{e.label} — {dateFr(e.date)}</option>)}</select></label>
       <label className="text-sm font-medium text-slate-700">Numéro de composition<input className={field} value={number} onChange={e=>setNumber(e.target.value)} placeholder="Facultatif" disabled={busy}/></label>
       <label className="text-sm font-medium text-slate-700">DRENA<input className={field} value={drena} onChange={e=>setDrena(e.target.value)} disabled={busy}/></label>
