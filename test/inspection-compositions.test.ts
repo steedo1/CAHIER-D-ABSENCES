@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildInspectionCompositionHtml } from "../src/components/admin/InspectionCompositions";
+import { buildInspectionCompositionHtml, defaultInspectionComposition } from "../src/components/admin/InspectionCompositions";
 const school={academicYear:"2026-2027",schoolName:"EPC Dimbokro",inspection:"IEPP DIMBOKRO",locality:"Dimbokro",dimbokro:true,ministry:"MEN"};
 const event={code:"COMP1",label:"Composition",date:"2026-12-10",kind:"internal"};
 const row={id:"1",name:"A & B <test>",matricule:"123",gender:"F",marks:[{score:25,scale:50},{score:30,scale:50},{score:10,scale:20},{score:20,scale:50}]};
@@ -23,4 +23,14 @@ test("notes incomplètes : pas de moyenne, d’absence ou d’admission déduite
   assert.match(html,/Une note manquante n’est pas une absence/);
   assert.doesNotMatch(html,/100 %/);
   assert.doesNotMatch(html,/<td>85<\/td>/);
+});
+
+test("la fiche choisit la dernière composition passée plutôt qu'une composition future",()=>{
+  const december={...event,kind:"official"};
+  const february={...event,code:"COMP2",date:"2027-02-04",kind:"official"};
+  const october={...event,code:"E_OCT",date:"2026-10-22"};
+  assert.equal(defaultInspectionComposition([february,october,december],"2026-12-12"),"COMP1");
+  assert.equal(defaultInspectionComposition([february,december],"2026-12-10"),"COMP1");
+  assert.equal(defaultInspectionComposition([february,december],"2026-09-01"),"COMP1");
+  assert.equal(defaultInspectionComposition([],"2026-12-12"),"");
 });
