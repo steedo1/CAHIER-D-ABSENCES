@@ -36,3 +36,16 @@ test("le nom demandé est réservé aux deux fiches et non aux autres établisse
   for(const level of ["CP1","CP2","CE1","CE2","CM1","CM2","TOTAL"])assert.match(summary,new RegExp(">"+level+"<"));
   assert.match(buildCompositionSummaryHtml({...school,schoolName:"EPV Les Étoiles",dimbokro:false},report,"1","YAMOUSSOUKRO"),/EPV Les Étoiles/);
 });
+
+import { primaryDistinctionRows } from "../src/lib/primary-distinction-results";
+import type { SpecializedBulletinPayload } from "../src/lib/server/specialized-bulletin";
+test("palmarès primaire : sépare les cursus, conserve le vrai zéro et refuse les moyennes incomplètes",()=>{
+  const base={engine:"specialized",cycle:"primary",programs:["french","arabic"],documents:[
+    {studentId:"a",document:{student:{lastName:"A",firstName:"B"},french:{generalAverage:8.5,denominator:10,rank:1},arabic:{generalAverage:0,denominator:10,rank:2}},programReadiness:{french:true,arabic:true},problemsByProgram:{french:[],arabic:[]}},
+    {studentId:"b",document:{student:{lastName:"C",firstName:"D"},french:{generalAverage:9,denominator:10,rank:1}},programReadiness:{french:false},problemsByProgram:{french:["unpublished"]}},
+    {studentId:"c",document:{student:{lastName:"E",firstName:"F"},arabic:{generalAverage:9,denominator:20,rank:1}},programReadiness:{arabic:true}},
+  ]} as unknown as SpecializedBulletinPayload;
+  assert.deepEqual(primaryDistinctionRows(base,"french").map(r=>[r.student_id,r.general_avg,r.coverage_is_complete]),[["a",17,true],["b",null,false]]);
+  assert.deepEqual(primaryDistinctionRows(base,"arabic").map(r=>[r.student_id,r.general_avg,r.coverage_is_complete]),[["a",0,true],["c",null,false]]);
+  assert.throws(()=>primaryDistinctionRows({...base,cycle:"secondary"},"french"));
+});
