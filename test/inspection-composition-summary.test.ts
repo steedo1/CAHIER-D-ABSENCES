@@ -47,3 +47,27 @@ test("le tableau statistique sélectionne la dernière composition passée du cu
   assert.equal(defaultInspectionComposition(events.filter(e=>e.tracks.includes("french")),"2026-12-12"),"INTERNAL_FR");
   assert.equal(defaultInspectionComposition(events.filter(e=>e.tracks.includes("arabic")),"2027-02-04"),"COMP2");
 });
+
+import { primaryDistinctionRows, primaryAcademicHonour } from "../src/lib/primary-distinction-results";
+import type { SpecializedBulletinPayload } from "../src/lib/server/specialized-bulletin";
+test("palmarès primaire : sépare les cursus, conserve le vrai zéro et refuse les moyennes incomplètes",()=>{
+  const base={engine:"specialized",cycle:"primary",programs:["french","arabic"],documents:[
+    {studentId:"a",document:{student:{lastName:"A",firstName:"B"},french:{generalAverage:8.5,denominator:10,rank:1},arabic:{generalAverage:0,denominator:10,rank:2}},programReadiness:{french:true,arabic:true},problemsByProgram:{french:[],arabic:[]}},
+    {studentId:"b",document:{student:{lastName:"C",firstName:"D"},french:{generalAverage:9,denominator:10,rank:1}},programReadiness:{french:false},problemsByProgram:{french:["unpublished"]}},
+    {studentId:"c",document:{student:{lastName:"E",firstName:"F"},arabic:{generalAverage:9,denominator:20,rank:1}},programReadiness:{arabic:true}},
+  ]} as unknown as SpecializedBulletinPayload;
+  assert.deepEqual(primaryDistinctionRows(base,"french").map(r=>[r.student_id,r.general_avg,r.coverage_is_complete]),[["a",17,true],["b",null,false]]);
+  assert.deepEqual(primaryDistinctionRows(base,"arabic").map(r=>[r.student_id,r.general_avg,r.coverage_is_complete]),[["a",0,true],["c",null,false]]);
+  assert.throws(()=>primaryDistinctionRows({...base,cycle:"secondary"},"french"));
+});
+
+import { normalizeDistinctionSettings } from "../src/lib/distinctions";
+test("tableau d’honneur primaire : seuils équivalents sur 10, sans conduite fictive",()=>{
+  const settings=normalizeDistinctionSettings(null).students;
+  assert.equal(primaryAcademicHonour(12,true,settings).tier,"encouragement");
+  assert.equal(primaryAcademicHonour(14,true,settings).tier,"felicitations");
+  assert.equal(primaryAcademicHonour(16,true,settings).tier,"excellence");
+  assert.equal(primaryAcademicHonour(11.99,true,settings).status,"ineligible");
+  assert.equal(primaryAcademicHonour(18,false,settings).status,"review");
+  assert.equal(primaryAcademicHonour(18,true,{...settings,independent_absence_limit_enabled:true}).status,"review");
+});

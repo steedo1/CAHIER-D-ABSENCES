@@ -182,6 +182,7 @@ export async function POST(req: NextRequest) {
           honour_rank: recipient?.honour_rank ?? null,
           general_avg: recipient?.general_avg ?? null,
           ranking_avg: recipient?.ranking_avg ?? null,
+          average_denominator: recipient?.average_denominator === 10 ? 10 : 20,
           conduct_avg: recipient?.conduct_avg ?? null,
         },
       });
