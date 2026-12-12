@@ -754,6 +754,7 @@ export default function DistinctionsStudentsPage() {
         const representativeClass = classes.find(
           (row) =>
             (!academicYear || row.academic_year === academicYear) &&
+            (!primaryEnabled || resolveSchoolCycleForClass(row,schoolCycles)==="secondary") &&
             classMatchesEducationScope(row, scopeWithoutClass),
         );
         const periodClassId = classId || representativeClass?.id || "";
@@ -776,7 +777,7 @@ export default function DistinctionsStudentsPage() {
     return () => {
       cancelled = true;
     };
-  }, [academicYear, classId, classes, educationScope, primaryContext, primaryTrack, institution.settings_json, level]);
+  }, [academicYear, classId, classes, educationScope, primaryContext, primaryTrack, institution.settings_json, level, primaryEnabled, schoolCycles]);
 
   const yearClasses = useMemo(
     () => classes.filter((schoolClass) => !academicYear || String(schoolClass.academic_year || "") === academicYear),
@@ -792,13 +793,13 @@ export default function DistinctionsStudentsPage() {
     () =>
       yearClasses
         .filter((schoolClass) =>
-          classMatchesEducationScope(schoolClass, {
+          (!primaryEnabled || resolveSchoolCycleForClass(schoolClass,schoolCycles)==="secondary") && classMatchesEducationScope(schoolClass, {
             ...educationScope,
             classId: "",
           }),
         )
         .sort((a, b) => safeText(a.label).localeCompare(safeText(b.label), "fr", { numeric: true })),
-    [educationScope, yearClasses],
+    [educationScope, yearClasses, primaryEnabled, schoolCycles],
   );
 
   const selectedPeriod = useMemo(() => periods.find((period) => period.id === periodId) || null, [periods, periodId]);
@@ -871,7 +872,7 @@ export default function DistinctionsStudentsPage() {
     }
 
     const targetClasses =
-      primaryContext ? primaryClasses.filter(c => (!level || c.level === level) && (!classId || c.id === classId))
+      primaryContext ? primaryClasses.filter(c => (!level || c.level === level) && (!classId || c.id === classId) && (readPrimaryEventsCatalog(institution.settings_json).years[academicYear]?.events.find(e=>e.code===selectedPeriod.code)?.levels.some(v=>v===c.level) ?? false))
         : mode === "general"
         ? levelClasses
         : levelClasses.filter((schoolClass) => schoolClass.id === classId);
@@ -894,7 +895,8 @@ export default function DistinctionsStudentsPage() {
         if (new Set(ids).size !== ids.length) throw Error("Un élève est inscrit dans plusieurs classes de ce cursus. Vérifiez les affectations.");
       }
       setLoadedClasses(results);
-      setNotice(`${results.length} classe(s) analysée(s). Les bénéficiaires ont été déterminés automatiquement.`);
+      const incomplete = primaryContext ? results.flatMap(c=>c.students).filter(s=>s.coverage_is_complete !== true).length : 0;
+      setNotice(`${results.length} classe(s) analysée(s). ${incomplete ? incomplete + " élève(s) sans résultats complets : non classés. " : ""}Les bénéficiaires ont été déterminés automatiquement.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Analyse impossible");
     } finally {
@@ -1278,10 +1280,10 @@ export default function DistinctionsStudentsPage() {
         </section>
 
         {primaryEnabled && <div className="mt-5 flex flex-wrap gap-3 rounded-xl border bg-white p-4">
-          <label className="font-semibold">Cycle <select className="ml-2 rounded border p-2" value={primaryContext ? "primary" : "other"} onChange={e=>{setPrimaryContext(e.target.value === "primary");setMode("general");setEducationScope(DEFAULT_EDUCATION_SCOPE);setLoadedClasses([]);setPeriodId("");}}>
+          <label className="font-semibold">Cycle <select className="ml-2 rounded border p-2" value={primaryContext ? "primary" : "other"} disabled={generating||saving} onChange={e=>{setPrimaryContext(e.target.value === "primary");setMode("general");setEducationScope(DEFAULT_EDUCATION_SCOPE);setLoadedClasses([]);setPeriodId("");}}>
             <option value="primary">Primaire</option>{schoolCycles.enabledCycles.includes("secondary") && <option value="other">Secondaire</option>}
           </select></label>
-          {primaryContext && <label className="font-semibold">Cursus <select className="ml-2 rounded border p-2" value={primaryTrack} onChange={e=>{setPrimaryTrack(e.target.value as TeachingTrack);setEducationScope(DEFAULT_EDUCATION_SCOPE);setLoadedClasses([]);setPeriodId("");}}>
+          {primaryContext && <label className="font-semibold">Cursus <select className="ml-2 rounded border p-2" value={primaryTrack} disabled={generating||saving} onChange={e=>{setPrimaryTrack(e.target.value as TeachingTrack);setEducationScope(DEFAULT_EDUCATION_SCOPE);setLoadedClasses([]);setPeriodId("");}}>
             {primaryTracks.map(t=><option key={t} value={t}>{t==="french"?"Français":"Arabe"}</option>)}
           </select></label>}
         </div>}
@@ -1316,10 +1318,10 @@ export default function DistinctionsStudentsPage() {
 
         <section className="mt-6 rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm lg:p-6">
           {primaryContext ? <div className="grid gap-3 md:grid-cols-2">
-            <label className="font-semibold">Niveau<select className="mt-1 block w-full rounded border p-2" value={level} onChange={e=>{setEducationScope(v=>({...v,levelCode:e.target.value,classId:""}));setLoadedClasses([]);}}>
+            <label className="font-semibold">Niveau<select className="mt-1 block w-full rounded border p-2" value={level} disabled={generating||saving} onChange={e=>{setEducationScope(v=>({...v,levelCode:e.target.value,classId:""}));setLoadedClasses([]);}}>
               <option value="">Tous les niveaux</option>{["CP1","CP2","CE1","CE2","CM1","CM2"].filter(v=>primaryClasses.some(c=>c.level===v)).map(v=><option key={v}>{v}</option>)}
             </select></label>
-            <label className="font-semibold">Classe<select className="mt-1 block w-full rounded border p-2" value={classId} onChange={e=>{setEducationScope(v=>({...v,classId:e.target.value}));setLoadedClasses([]);}}>
+            <label className="font-semibold">Classe<select className="mt-1 block w-full rounded border p-2" value={classId} disabled={generating||saving} onChange={e=>{setEducationScope(v=>({...v,classId:e.target.value}));setLoadedClasses([]);}}>
               <option value="">Toutes les classes du niveau</option>{primaryClasses.filter(c=>!level||c.level===level).map(c=><option key={c.id} value={c.id}>{c.label}</option>)}
             </select></label>
           </div> : <EducationScopeFilter
@@ -1329,7 +1331,7 @@ export default function DistinctionsStudentsPage() {
               setLoadedClasses([]);
               setPeriodId("");
             }}
-            classes={yearClasses}
+            classes={primaryEnabled ? yearClasses.filter(c=>resolveSchoolCycleForClass(c,schoolCycles)==="secondary") : yearClasses}
             showClass={mode !== "general"}
             title="Contexte du palmarès"
           />}
@@ -1337,13 +1339,13 @@ export default function DistinctionsStudentsPage() {
           <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <label className="block">
               <span className="text-xs font-black uppercase tracking-wide text-slate-500">Année scolaire</span>
-              <select value={academicYear} onChange={(event) => { setAcademicYear(event.target.value); setEducationScope((current) => ({ ...current, levelCode: "", classId: "" })); setLoadedClasses([]); }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-semibold text-slate-900">
+              <select value={academicYear} disabled={primaryContext&&(generating||saving)} onChange={(event) => { setAcademicYear(event.target.value); setEducationScope((current) => ({ ...current, levelCode: "", classId: "" })); setLoadedClasses([]); }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-semibold text-slate-900">
                 {years.map((year) => <option key={year.code} value={year.code}>{year.label || year.code}</option>)}
               </select>
             </label>
             <label className="block">
               <span className="text-xs font-black uppercase tracking-wide text-slate-500">Période</span>
-              <select value={periodId} onChange={(event) => { setPeriodId(event.target.value); setLoadedClasses([]); }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-semibold text-slate-900">
+              <select value={periodId} disabled={primaryContext&&(generating||saving)} onChange={(event) => { setPeriodId(event.target.value); setLoadedClasses([]); }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-semibold text-slate-900">
                 {periods.map((period) => <option key={period.id} value={period.id}>{period.label || period.short_label || period.code}</option>)}
               </select>
             </label>
