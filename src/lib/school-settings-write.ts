@@ -59,3 +59,22 @@ export async function writeSchoolSettings(
   if (!data) return { error: "settings_changed_reload_required", status: 409 } as const;
   return { revision: schoolSettingsRevision(next) } as const;
 }
+
+/** Full-document CAS in a POST body, not a URL. Used for large bulletin settings.
+ * The database compares the exact previous JSON atomically, so concurrent edits
+ * to any setting still result in a conflict rather than a lost update. */
+export async function writeBulletinSchoolSettings(
+  service: SupabaseClient,
+  institutionId: string,
+  previous: unknown,
+  next: Record<string, unknown>,
+) {
+  const { data, error } = await service.rpc("compare_and_swap_institution_settings", {
+    p_institution_id: institutionId,
+    p_expected: previous ?? null,
+    p_next: next,
+  });
+  if (error) return { error: "save_failed", status: 503 } as const;
+  if (data !== true) return { error: "settings_changed_reload_required", status: 409 } as const;
+  return { revision: schoolSettingsRevision(next) } as const;
+}
