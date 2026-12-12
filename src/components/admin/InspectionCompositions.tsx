@@ -44,6 +44,12 @@ export function buildInspectionCompositionHtml(school:InspectionSchool, report:R
   return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Résultats des compositions – CM2</title><style>@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#111;margin:0}.toolbar{display:flex;gap:12px;background:#eef5ff;padding:12px;margin-bottom:14px}.toolbar button{padding:8px 14px;cursor:pointer}.notice{font-size:11px;margin:8px 0}.meta{display:flex;justify-content:space-between;line-height:1.7;text-transform:uppercase}.title{text-align:center;text-decoration:underline;font-size:14px;margin:12px 0}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{border:1px solid #333;text-align:center;padding:5px 3px;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}.name{text-align:left}.recap{width:65%;margin:18px auto 8px}.end{break-inside:avoid}.signature{text-align:right;margin:12px 30px 30px 0;line-height:2}.small{font-size:10px}.sheet{max-width:1120px;margin:0 auto}@media print{.toolbar{display:none}.sheet{max-width:none}}</style></head><body><div class="toolbar"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button><span>Choisir 3 exemplaires dans la boîte d’impression.</span></div><main class="sheet"><div class="meta"><div>DRENA : '+esc(drena)+'<br>IEPP : '+esc(school.dimbokro?"DIMBOKRO":school.inspection)+'<br>ÉCOLE : '+esc(inspectionCompositionSchoolName(school.schoolName))+'<br>COMPOSITION N° : '+esc(number||"…………")+'</div><div>ANNÉE SCOLAIRE : '+esc(school.academicYear)+'<br>COURS : CM2<br>DATE : '+esc(dateFr(report.event.date))+'</div></div><h1 class="title">RÉSULTATS PAR ORDRE ALPHABÉTIQUE</h1><table><colgroup><col style="width:5%"><col style="width:12%"><col style="width:27%"><col style="width:12%"><col style="width:11%"><col style="width:7%"><col style="width:8%"><col style="width:7%"><col style="width:7%"></colgroup><thead><tr><th>N°</th><th>MATRICULE</th><th>NOM ET PRÉNOMS</th><th>EXPLOITATION DE TEXTE</th><th>ÉVEIL AU MILIEU</th><th>ORTH.</th><th>MATHS</th><th>TOTAL</th><th>MOY.</th></tr></thead><tbody>'+body+'</tbody></table><div class="end"><table class="recap"><thead><tr><th></th><th>INSCRITS</th><th>PRÉSENTS</th><th>ADMIS</th><th>% ADMIS</th></tr></thead><tbody>'+recap+'</tbody></table>'+notes.map(n=>'<p class="notice">'+esc(n)+'</p>').join("")+(filled?'<p class="small">Moyenne sur 10 = total des points / total des barèmes × 10.'+(threshold!==null?" Seuil choisi : "+fmt(threshold)+"/10.":"")+'</p>':"")+'<div class="signature">Fait à '+esc(school.locality)+', le …………………<br><strong>Le Directeur</strong></div></div></main></body></html>';
 }
 
+/** Prefer the latest completed or current composition, not a future blank sheet. */
+export function defaultInspectionComposition(events: readonly Event[], today: string): string {
+  const sorted = [...events].sort((a,b)=>a.date.localeCompare(b.date));
+  return [...sorted].reverse().find(e=>e.date<=today)?.code || sorted[0]?.code || "";
+}
+
 export default function InspectionCompositions({school}:{school:InspectionSchool}){
   const [events,setEvents]=useState<Event[]>([]);
   const [event,setEvent]=useState("");
@@ -63,7 +69,7 @@ export default function InspectionCompositions({school}:{school:InspectionSchool
       if(!active)return;
       setEvents(data.events);
       const today=new Date().toISOString().slice(0,10);
-      setEvent(data.events.find(e=>e.date>=today)?.code||data.events[data.events.length-1]?.code||"");
+      setEvent(defaultInspectionComposition(data.events,today));
       if(!school.dimbokro)setDrena(data.regionalDirection||"");
     }).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});
     return ()=>{active=false;};
@@ -117,8 +123,8 @@ export default function InspectionCompositions({school}:{school:InspectionSchool
       <div className="mt-2 max-h-64 space-y-2 overflow-y-auto">{candidates.map(r=><label key={r.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!excluded.includes(r.id)} disabled={busy} onChange={e=>setExcluded(old=>e.target.checked?old.filter(id=>id!==r.id):[...old,r.id])}/>{r.name}</label>)}</div>
     </details>}
     <div className="mt-5 flex flex-wrap gap-3">
-      <button type="button" disabled={disabled} onClick={()=>generate(false)} className="inline-flex items-center gap-2 rounded-xl bg-sky-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"><Printer className="h-4 w-4"/>Fiche nominative vierge</button>
-      <button type="button" disabled={disabled} onClick={()=>generate(true)} className="inline-flex items-center gap-2 rounded-xl border border-sky-700 px-4 py-3 text-sm font-semibold text-sky-800 disabled:opacity-50"><Printer className="h-4 w-4"/>Fiche avec résultats publiés</button>
+      <button type="button" disabled={disabled} onClick={()=>generate(true)} className="inline-flex items-center gap-2 rounded-xl bg-sky-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"><Printer className="h-4 w-4"/>Fiche avec résultats publiés</button>
+      <button type="button" disabled={disabled} onClick={()=>generate(false)} className="inline-flex items-center gap-2 rounded-xl border border-sky-700 px-4 py-3 text-sm font-semibold text-sky-800 disabled:opacity-50"><Printer className="h-4 w-4"/>Fiche nominative vierge</button>
     </div>
     <p className="mt-4 text-xs text-slate-500">Les notes absentes restent vides. Les statistiques d’admission ne sont calculées que si les quatre notes de chaque candidat sont disponibles et le seuil renseigné.</p>
     {error&&<p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
