@@ -238,9 +238,16 @@ export async function PATCH(req: NextRequest) {
   const customNameEntries = customNames === undefined
     ? null
     : Object.entries(customNames as Record<string, unknown>);
-  if (customNameEntries && (customNameEntries.length > 250 || customNameEntries.some(([id, value]) =>
-    !uuid.test(id) || typeof value !== "string" || value.trim().length > 80))) {
-    return json({ error: "invalid_custom_subject_names" }, 400);
+  const invalidCustomEntry = customNameEntries?.find(([id, value]) =>
+    !uuid.test(id) || typeof value !== "string" || value.trim().length > 80);
+  if (customNameEntries && (customNameEntries.length > 250 || invalidCustomEntry)) {
+    return json({ error: "invalid_custom_subject_names",
+      reason: customNameEntries.length > 250 ? "too_many" :
+        !uuid.test(invalidCustomEntry![0]) ? "invalid_id" :
+        typeof invalidCustomEntry![1] !== "string" ? "invalid_value_type" : "name_too_long",
+      invalidId: invalidCustomEntry?.[0],
+      invalidValueType: typeof invalidCustomEntry?.[1],
+    }, 400);
   }
   if (customNameEntries?.length) {
     const ids = customNameEntries.map(([id]) => id);
