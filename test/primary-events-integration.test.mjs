@@ -47,11 +47,13 @@ for (const level of ["CP1", "CP2", "CE1", "CE2", "CM1", "CM2"]) test(`${level}: 
 });
 
 test("an ungraded draft discipline does not block a primary composition mean or rank", async () => {
-  const db = setup("CP1", false);
-  const draftSubject = db.tables.subjects.find(subject =>
-    subject.id !== math && db.tables.institutions[0].settings_json.school_cycles_v1
-      .subjectTracksByCycle.primary[subject.id]?.includes("french"));
-  assert.ok(draftSubject, "fixture must provide another French primary subject");
+  const db = setup("CP1", true);
+  const draftSubject = db.tables.subjects.find(subject => subject.id !== math);
+  assert.ok(draftSubject, "fixture must provide a second primary subject");
+  // The fixture's second subject is normally Arabic-only; enable it for the
+  // French track here so it can represent an ungraded French discipline.
+  db.tables.institutions[0].settings_json.school_cycles_v1
+    .subjectTracksByCycle.primary[draftSubject.id] = ["french"];
   await publish(db, "DEC", "french", 0.8);
   const draft = await create(db, "DEC", "french", { subject_id: draftSubject.id });
   assert.equal(db.tables.grade_evaluations.find(row => row.id === draft.id).is_published, false);
