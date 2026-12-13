@@ -46,6 +46,25 @@ for (const level of ["CP1", "CP2", "CE1", "CE2", "CM1", "CM2"]) test(`${level}: 
   assert.equal(annual.ready, true);
 });
 
+test("an ungraded draft discipline does not block a primary composition mean or rank", async () => {
+  const db = setup("CP1", false);
+  const draftSubject = db.tables.subjects.find(subject =>
+    subject.id !== math && db.tables.institutions[0].settings_json.school_cycles_v1
+      .subjectTracksByCycle.primary[subject.id]?.includes("french"));
+  assert.ok(draftSubject, "fixture must provide another French primary subject");
+  await publish(db, "DEC", "french", 0.8);
+  const draft = await create(db, "DEC", "french", { subject_id: draftSubject.id });
+  assert.equal(db.tables.grade_evaluations.find(row => row.id === draft.id).is_published, false);
+  assert.equal(db.tables.grade_published_scores.some(row => row.evaluation_id === draft.id), false);
+
+  const result = await report(db, "DEC");
+  const student = result.specialized.documents.find(row => row.studentId === pupil0);
+  assert.equal(student.document.french.generalAverage, 8);
+  assert.equal(student.document.french.rank, 1);
+  assert.equal(student.ready, true);
+  assert.deepEqual(student.problems, []);
+});
+
 test("French-only primary calendar, homework without a period and concurrent settings writes", async () => {
   const db = setup("CP1", false), api = db.admin(calendarPath);
   const loaded = await (await api.GET(req(`/api/admin/institution/primary-evaluation-events?academic_year=${year}`))).json();
