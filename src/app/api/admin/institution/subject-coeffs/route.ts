@@ -228,7 +228,7 @@ export async function GET(_req: NextRequest) {
         .eq("institution_id", institution_id),
       supabase
         .from("institution_subjects")
-        .select("subject_id,is_active,subjects(name)")
+        .select("subject_id,is_active,custom_name,subjects(name)")
         .eq("institution_id", institution_id),
       supabase
         .from("institution_subject_coeffs")
@@ -361,7 +361,7 @@ export async function GET(_req: NextRequest) {
     .filter((row: any) => row.is_active !== false)
     .map((row: any) => ({
       subject_id: String(row.subject_id),
-      subject_name: String(row.subjects?.name || "Matière"),
+      subject_name: String(row.custom_name || row.subjects?.name || "Matière"),
     }))
     .sort((a, b) => a.subject_name.localeCompare(b.subject_name, "fr"));
   const subjectById = new Map(subjects.map((item) => [item.subject_id, item]));
