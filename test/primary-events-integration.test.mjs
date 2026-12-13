@@ -70,8 +70,12 @@ test("an ungraded draft discipline does not block a primary composition mean or 
   const student = result.specialized.documents.find(row => row.studentId === pupil0);
   assert.equal(student.document.french.generalAverage, 8);
   assert.equal(student.document.french.rank, 1);
-  assert.equal(student.ready, true);
-  assert.deepEqual(student.problems, []);
+  // This bilingual fixture intentionally leaves the Arabic track unpublished.
+  // Validate French readiness independently; overall readiness must remain false
+  // until every applicable teaching track has its official composition.
+  assert.equal(student.programReadiness.french, true);
+  assert.deepEqual(student.problemsByProgram.french, []);
+  assert.equal(student.ready, false);
 });
 
 test("French-only primary calendar, homework without a period and concurrent settings writes", async () => {
