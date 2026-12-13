@@ -54,6 +54,13 @@ test("an ungraded draft discipline does not block a primary composition mean or 
   // French track here so it can represent an ungraded French discipline.
   db.tables.institutions[0].settings_json.school_cycles_v1
     .subjectTracksByCycle.primary[draftSubject.id] = ["french"];
+  // The fixture authorizes the teacher for mathematics only; add the
+  // second discipline assignment so creating its draft is a valid teacher action.
+  db.tables.class_teachers.push({
+    id: "draft-subject-assignment", teacher_id: teacher,
+    institution_id: db.legacyId, class_id: cls,
+    subject_id: draftSubject.id, end_date: null, classes: db.tables.classes[0],
+  });
   await publish(db, "DEC", "french", 0.8);
   const draft = await create(db, "DEC", "french", { subject_id: draftSubject.id });
   assert.equal(db.tables.grade_evaluations.find(row => row.id === draft.id).is_published, false);
