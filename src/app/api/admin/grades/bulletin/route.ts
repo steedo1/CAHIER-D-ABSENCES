@@ -2690,6 +2690,28 @@ async function loadBulletin(
   }
 
   const subjects = (subjData || []) as SubjectRow[];
+
+  // Les libellés personnalisés sont propres à l'établissement.
+  // On conserve subjectById avec les noms canoniques pour toute la logique métier.
+  const { data: institutionSubjectNames, error: institutionSubjectNamesErr } = await srv
+    .from("institution_subjects")
+    .select("subject_id, custom_name")
+    .eq("institution_id", institutionId)
+    .in("subject_id", subjectIds);
+
+  if (institutionSubjectNamesErr) {
+    return NextResponse.json({ ok: false, error: "SUBJECTS_ERROR" }, { status: 500 });
+  }
+
+  const customSubjectNameById = new Map<string, string>();
+  for (const row of institutionSubjectNames || []) {
+    const sid = String((row as any).subject_id || "");
+    const customName = String((row as any).custom_name || "").trim();
+    if (sid && customName) customSubjectNameById.set(sid, customName);
+  }
+  const displaySubjectName = (subjectId: string, fallback?: string | null) =>
+    customSubjectNameById.get(String(subjectId)) || fallback || "Matière";
+
   if (frenchSecondaryOnly && subjects.some(subject => {
     const tracks = secondaryTracks[subject.id] || [];
     return tracks.length > 1 && tracks.includes("french") &&
@@ -2745,7 +2767,7 @@ async function loadBulletin(
   /* 6) Liste matières pour le bulletin */
   const subjectsForReport = orderedSubjectIds.map((sid) => {
     const s = subjectById.get(sid);
-    const name = s?.name || s?.code || "Matière";
+    const name = displaySubjectName(sid, s?.name || s?.code || "Matière");
     const info = coeffBySubject.get(sid);
     const coeffBulletin = info ? info.coeff : 1;
 
@@ -2967,7 +2989,7 @@ async function loadBulletin(
             if (!orderedSubjectIds.includes(sid)) return []; // éviter matières hors bulletin
 
             const meta = subjectInfoById.get(sid) || { name: "", code: "" };
-            const subjectName = meta.name || meta.code || "Matière";
+            const subjectName = displaySubjectName(sid, meta.name || meta.code || "Matière");
 
             return [
               {
@@ -3065,7 +3087,7 @@ async function loadBulletin(
           if (!target) continue;
 
           const meta = subjectInfoById.get(sid) || { name: "", code: "" };
-          const subjectName = meta.name || meta.code || "Matière";
+          const subjectName = displaySubjectName(sid, meta.name || meta.code || "Matière");
 
           target.items.push({
             id: `virt-${sid}`,
@@ -3971,7 +3993,7 @@ async function loadBulletin(
     const annualSubjectsForReport = annualOrderedSubjectIds
       .map((sid) => {
         const s = subjectById.get(sid);
-        const name = (s as any)?.name || (s as any)?.code || "Matière";
+        const name = displaySubjectName(sid, (s as any)?.name || (s as any)?.code || "Matière");
         const info = coeffBySubject.get(sid);
         const coeffBulletin = info ? info.coeff : 1;
         const includeInAverage = isCSCA && isCSCALatinOrReligionSubjectMeta(s as any)
