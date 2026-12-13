@@ -235,16 +235,20 @@ export async function PATCH(req: NextRequest) {
   const savedMapping = asSettingsJson(rawCycles.subjectTracksByCycle);
   const updated = { ...rawCycles, ...current, subjectTracksByCycle: { ...savedMapping, ...mapping } };
   const next = { ...stored, [SCHOOL_CYCLES_SETTINGS_KEY]: updated };
+  const customNameEntries = customNames === undefined
+    ? null
+    : Object.entries(customNames as Record<string, unknown>);
+  if (customNameEntries && (customNameEntries.length > 250 || customNameEntries.some(([id, value]) =>
+    !uuid.test(id) || typeof value !== "string" || value.trim().length > 80))) {
+    return json({ error: "invalid_custom_subject_names" }, 400);
+  }
+
   const write = await writeSchoolSettings(auth.service, auth.institutionId, school.settings_json, next);
   if ("error" in write) return json({ error: write.error }, write.status);
 
   // Display-name overrides are scoped to this institution; canonical subjects stay untouched.
-  if (customNames !== undefined) {
-    const entries = Object.entries(customNames as Record<string, unknown>);
-    if (entries.length > 250 || entries.some(([id, value]) =>
-      !uuid.test(id) || typeof value !== "string" || value.trim().length > 80)) {
-      return json({ error: "invalid_custom_subject_names" }, 400);
-    }
+  if (customNameEntries) {
+    const entries = customNameEntries;
     const ids = entries.map(([id]) => id);
     if (ids.length) {
       const active = await auth.service.from("institution_subjects")
