@@ -1409,8 +1409,9 @@ function buildFallbackGroups(opts: {
   subjectInfoById: Map<string, { name: string; code: string }>;
   coeffBySubject: Map<string, { coeff: number; include: boolean }>;
   educationType?: string | null;
+  displaySubjectName?: (subjectId: string, fallback?: string | null) => string;
 }): BulletinSubjectGroup[] {
-  const { subjectIds, subjectInfoById, coeffBySubject, educationType } = opts;
+  const { subjectIds, subjectInfoById, coeffBySubject, educationType, displaySubjectName } = opts;
 
   const letters: string[] = [];
   const sciences: string[] = [];
@@ -1444,7 +1445,7 @@ function buildFallbackGroups(opts: {
   }): BulletinSubjectGroup => {
     const items: BulletinSubjectGroupItem[] = p.sids.map((sid, idx) => {
       const meta = subjectInfoById.get(sid) || { name: "", code: "" };
-      const subjectName = meta.name || meta.code || "Matière";
+      const subjectName = displaySubjectName?.(sid, meta.name || meta.code || "Matière") || meta.name || meta.code || "Matière";
       return {
         id: `virt-${p.code}-${sid}`,
         group_id: p.id,
@@ -3126,6 +3127,7 @@ async function loadBulletin(
       subjectInfoById,
       coeffBySubject,
       educationType: educationContext.educationType,
+      displaySubjectName,
     });
 
     groupedSubjectIds = new Set<string>();
