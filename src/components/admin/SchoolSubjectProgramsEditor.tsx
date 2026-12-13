@@ -84,7 +84,9 @@ export default function SchoolSubjectProgramsEditor({ onSaved }: { onSaved: () =
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           revision,
-          subjectTracksByCycle: configuration.subjectTracksByCycle,
+          ...(configuration.enabled
+            ? { subjectTracksByCycle: configuration.subjectTracksByCycle }
+            : {}),
           customNames,
         }),
       });
@@ -94,7 +96,7 @@ export default function SchoolSubjectProgramsEditor({ onSaved }: { onSaved: () =
       }
       setConfiguration(data.configuration);
       setRevision(data.revision || "");
-      setNotice("Disciplines de l'établissement enregistrées.");
+      setNotice("Noms des matières et paramètres de l'établissement enregistrés.");
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Enregistrement impossible.");
@@ -104,8 +106,8 @@ export default function SchoolSubjectProgramsEditor({ onSaved }: { onSaved: () =
   }
 
   if (loading) return <p className="rounded-xl border bg-white p-4">Chargement des matières…</p>;
-  if (!configuration?.enabled) return null;
-  const isBilingual = configuration.enabledCycles.some(cycle =>
+  if (!configuration) return null;
+  const isBilingual = configuration.enabled && configuration.enabledCycles.some(cycle =>
     configuration.teachingTracksByCycle[cycle]?.includes("arabic"));
 
   return <section className="rounded-2xl border bg-white p-5 shadow-sm">
@@ -120,8 +122,22 @@ export default function SchoolSubjectProgramsEditor({ onSaved }: { onSaved: () =
         Aucun enseignement ne peut être configuré tant qu’aucune discipline n’est activée dans votre établissement.
       </p>
     )}
+    {!configuration.enabled && (
+      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+        {subjects.map(subject => (
+          <div key={subject.id} className="rounded-lg bg-slate-50 p-3">
+            <label className="block text-xs font-medium text-slate-600">Nom affiché</label>
+            <input type="text" maxLength={80} disabled={saving}
+              value={customNames[subject.id] ?? subject.name}
+              onChange={event => setCustomNames(current => ({ ...current, [subject.id]: event.target.value }))}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+              aria-label={`Nom de la matière ${subject.name}`}/>
+          </div>
+        ))}
+      </div>
+    )}
     <div className="mt-4 space-y-4">
-      {configuration.enabledCycles.map(cycle => {
+      {configuration.enabled && configuration.enabledCycles.map(cycle => {
         const tracks = configuration.teachingTracksByCycle[cycle] || ["french"];
         return <section key={cycle} className="rounded-xl border p-4">
           <h3 className="font-semibold">
