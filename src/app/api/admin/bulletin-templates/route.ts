@@ -169,9 +169,15 @@ export async function PATCH(req: NextRequest) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return json({ error: "invalid_subject_classification" }, 400);
   }
-  const root = (body as Record<string, unknown>).subjectTracksByCycle;
-  if (!root || typeof root !== "object" || Array.isArray(root)) {
+  const payload = body as Record<string, unknown>;
+  const root = payload.subjectTracksByCycle;
+  const customNames = payload.customNames;
+  if ((!root || typeof root !== "object" || Array.isArray(root)) &&
+      (customNames === undefined || !customNames || typeof customNames !== "object" || Array.isArray(customNames))) {
     return json({ error: "invalid_subject_classification" }, 400);
+  }
+  if (customNames !== undefined && (!customNames || typeof customNames !== "object" || Array.isArray(customNames))) {
+    return json({ error: "invalid_custom_subject_names" }, 400);
   }
 
   const { data: school, error } = await auth.service.from("institutions")
@@ -185,7 +191,7 @@ export async function PATCH(req: NextRequest) {
   const current = parseSchoolCyclesSettings(stored);
   if (!current.enabled) return json({ error: "school_cycles_not_enabled" }, 409);
 
-  const supplied = root as Record<string, unknown>;
+  const supplied = (root && typeof root === "object" && !Array.isArray(root) ? root : {}) as Record<string, unknown>;
   if (Object.keys(supplied).some(key => !current.enabledCycles.includes(key as SchoolCycle))) {
     return json({ error: "cycle_not_allowed" }, 400);
   }
@@ -231,6 +237,31 @@ export async function PATCH(req: NextRequest) {
   const next = { ...stored, [SCHOOL_CYCLES_SETTINGS_KEY]: updated };
   const write = await writeSchoolSettings(auth.service, auth.institutionId, school.settings_json, next);
   if ("error" in write) return json({ error: write.error }, write.status);
+
+  // Display-name overrides are scoped to this institution; canonical subjects stay untouched.
+  if (customNames !== undefined) {
+    const entries = Object.entries(customNames as Record<string, unknown>);
+    if (entries.length > 250 || entries.some(([id, value]) =>
+      !uuid.test(id) || typeof value !== "string" || value.trim().length > 80)) {
+      return json({ error: "invalid_custom_subject_names" }, 400);
+    }
+    const ids = entries.map(([id]) => id);
+    if (ids.length) {
+      const active = await auth.service.from("institution_subjects")
+        .select("subject_id").eq("institution_id", auth.institutionId)
+        .eq("is_active", true).in("subject_id", ids).limit(501);
+      if (active.error) return json({ error: "subjects_load_failed" }, 503);
+      const allowed = new Set((active.data || []).map(row => row.subject_id));
+      if (ids.some(id => !allowed.has(id))) return json({ error: "foreign_or_inactive_subject" }, 403);
+      for (const [subjectId, value] of entries) {
+        const name = String(value).trim();
+        const result = await auth.service.from("institution_subjects")
+          .update({ custom_name: name || null })
+          .eq("institution_id", auth.institutionId).eq("subject_id", subjectId);
+        if (result.error) return json({ error: "custom_subject_name_save_failed" }, 503);
+      }
+    }
+  }
 
   return json({ ok: true, configuration: parseSchoolCyclesSettings(next), revision: write.revision });
 }
