@@ -125,6 +125,10 @@ type SubjectRow = {
   id: string;
   name?: string | null;
   code?: string | null;
+  institution_subjects?: Array<{
+    institution_id?: string | null;
+    custom_name?: string | null;
+  }> | null;
 };
 
 type SubjectCoeffRow = {
@@ -2682,7 +2686,7 @@ async function loadBulletin(
   /* 5) Noms/code matières (service client) */
   const { data: subjData, error: subjErr } = await srv
     .from("subjects")
-    .select("id, name, code")
+    .select("id, name, code, institution_subjects(institution_id, custom_name)")
     .in("id", subjectIds)
     .order("name", { ascending: true });
 
@@ -2692,23 +2696,16 @@ async function loadBulletin(
 
   const subjects = (subjData || []) as SubjectRow[];
 
-  // Les libellés personnalisés sont propres à l'établissement.
-  // On conserve subjectById avec les noms canoniques pour toute la logique métier.
-  const { data: institutionSubjectNames, error: institutionSubjectNamesErr } = await srv
-    .from("institution_subjects")
-    .select("subject_id, custom_name")
-    .eq("institution_id", institutionId)
-    .in("subject_id", subjectIds);
-
-  if (institutionSubjectNamesErr) {
-    return NextResponse.json({ ok: false, error: "SUBJECTS_ERROR" }, { status: 500 });
-  }
-
+  // Les libellés personnalisés sont lus dans la même requête que le catalogue,
+  // sans requête supplémentaire dans le parcours historique des bulletins.
+  // Le nom canonique reste la référence de toute la logique métier.
   const customSubjectNameById = new Map<string, string>();
-  for (const row of institutionSubjectNames || []) {
-    const sid = String((row as any).subject_id || "");
-    const customName = String((row as any).custom_name || "").trim();
-    if (sid && customName) customSubjectNameById.set(sid, customName);
+  for (const subject of subjects) {
+    const institutionOverride = (subject.institution_subjects || []).find(
+      (row) => String(row.institution_id || "") === String(institutionId)
+    );
+    const customName = String(institutionOverride?.custom_name || "").trim();
+    if (customName) customSubjectNameById.set(subject.id, customName);
   }
   const displaySubjectName = (subjectId: string, fallback?: string | null) =>
     customSubjectNameById.get(String(subjectId)) || fallback || "Matière";
