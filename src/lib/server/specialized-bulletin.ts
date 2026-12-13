@@ -208,9 +208,17 @@ export async function loadSpecializedBulletin(input: {
         const marker = parsePrimaryEventTitle(row.title);
         if (marker?.code !== event.code || marker.kind !== event.kind || evaluationTrack(row) !== track) continue;
         if (row.eval_date !== event.date) { problems.push("primary_event_date_mismatch"); continue; }
-        if (!row.is_published || (row.publication_status && row.publication_status !== "published"))
-          problems.push("primary_event_unpublished_evaluation");
-        if ((snapshots.get(row.id) || []).some(snapshot =>
+        const officialSnapshots = snapshots.get(row.id) || [];
+        const isOfficiallyPublished = row.is_published &&
+          (!row.publication_status || row.publication_status === "published");
+        // A draft evaluation with no official snapshot is simply an ungraded
+        // discipline for this bulletin. It must not block the student's mean
+        // or rank: only published marks participate in a primary event report.
+        // If snapshots exist while the evaluation is no longer published, keep
+        // failing closed because the official publication is inconsistent.
+        if (!isOfficiallyPublished && officialSnapshots.length === 0) continue;
+        if (!isOfficiallyPublished) problems.push("primary_event_unpublished_evaluation");
+        if (officialSnapshots.some(snapshot =>
             snapshot.publication_version !== row.publication_version || snapshot.subject_id !== row.subject_id))
           problems.push("official_publication_version_mismatch");
         if (row.subject_id && subjects.has(row.subject_id)) problems.push("primary_event_duplicate_subject");
