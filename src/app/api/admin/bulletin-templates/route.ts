@@ -242,6 +242,15 @@ export async function PATCH(req: NextRequest) {
     !uuid.test(id) || typeof value !== "string" || value.trim().length > 80))) {
     return json({ error: "invalid_custom_subject_names" }, 400);
   }
+  if (customNameEntries?.length) {
+    const ids = customNameEntries.map(([id]) => id);
+    const active = await auth.service.from("institution_subjects")
+      .select("subject_id").eq("institution_id", auth.institutionId)
+      .eq("is_active", true).in("subject_id", ids).limit(501);
+    if (active.error) return json({ error: "subjects_load_failed" }, 503);
+    const allowed = new Set((active.data || []).map(row => row.subject_id));
+    if (ids.some(id => !allowed.has(id))) return json({ error: "foreign_or_inactive_subject" }, 403);
+  }
 
   const write = await writeSchoolSettings(auth.service, auth.institutionId, school.settings_json, next);
   if ("error" in write) return json({ error: write.error }, write.status);
@@ -251,12 +260,6 @@ export async function PATCH(req: NextRequest) {
     const entries = customNameEntries;
     const ids = entries.map(([id]) => id);
     if (ids.length) {
-      const active = await auth.service.from("institution_subjects")
-        .select("subject_id").eq("institution_id", auth.institutionId)
-        .eq("is_active", true).in("subject_id", ids).limit(501);
-      if (active.error) return json({ error: "subjects_load_failed" }, 503);
-      const allowed = new Set((active.data || []).map(row => row.subject_id));
-      if (ids.some(id => !allowed.has(id))) return json({ error: "foreign_or_inactive_subject" }, 403);
       for (const [subjectId, value] of entries) {
         const name = String(value).trim();
         const result = await auth.service.from("institution_subjects")
