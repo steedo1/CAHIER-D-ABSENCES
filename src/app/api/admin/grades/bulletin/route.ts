@@ -125,6 +125,10 @@ type SubjectRow = {
   id: string;
   name?: string | null;
   code?: string | null;
+  institution_subjects?: Array<{
+    institution_id?: string | null;
+    custom_name?: string | null;
+  }> | null;
 };
 
 type SubjectCoeffRow = {
@@ -1409,8 +1413,9 @@ function buildFallbackGroups(opts: {
   subjectInfoById: Map<string, { name: string; code: string }>;
   coeffBySubject: Map<string, { coeff: number; include: boolean }>;
   educationType?: string | null;
+  displaySubjectName?: (subjectId: string, fallback?: string | null) => string;
 }): BulletinSubjectGroup[] {
-  const { subjectIds, subjectInfoById, coeffBySubject, educationType } = opts;
+  const { subjectIds, subjectInfoById, coeffBySubject, educationType, displaySubjectName } = opts;
 
   const letters: string[] = [];
   const sciences: string[] = [];
@@ -1444,7 +1449,7 @@ function buildFallbackGroups(opts: {
   }): BulletinSubjectGroup => {
     const items: BulletinSubjectGroupItem[] = p.sids.map((sid, idx) => {
       const meta = subjectInfoById.get(sid) || { name: "", code: "" };
-      const subjectName = meta.name || meta.code || "Matière";
+      const subjectName = displaySubjectName?.(sid, meta.name || meta.code || "Matière") || meta.name || meta.code || "Matière";
       return {
         id: `virt-${p.code}-${sid}`,
         group_id: p.id,
@@ -2684,7 +2689,7 @@ async function loadBulletin(
   /* 5) Noms/code matières (service client) */
   const { data: subjData, error: subjErr } = await srv
     .from("subjects")
-    .select("id, name, code")
+    .select("id, name, code, institution_subjects(institution_id, custom_name)")
     .in("id", subjectIds)
     .order("name", { ascending: true });
 
@@ -2693,6 +2698,21 @@ async function loadBulletin(
   }
 
   const subjects = (subjData || []) as SubjectRow[];
+
+  // Les libellés personnalisés sont lus dans la même requête que le catalogue,
+  // sans requête supplémentaire dans le parcours historique des bulletins.
+  // Le nom canonique reste la référence de toute la logique métier.
+  const customSubjectNameById = new Map<string, string>();
+  for (const subject of subjects) {
+    const institutionOverride = (subject.institution_subjects || []).find(
+      (row) => String(row.institution_id || "") === String(institutionId)
+    );
+    const customName = String(institutionOverride?.custom_name || "").trim();
+    if (customName) customSubjectNameById.set(subject.id, customName);
+  }
+  const displaySubjectName = (subjectId: string, fallback?: string | null) =>
+    customSubjectNameById.get(String(subjectId)) || fallback || "Matière";
+
   if (frenchSecondaryOnly && subjects.some(subject => {
     const tracks = secondaryTracks[subject.id] || [];
     return tracks.length > 1 && tracks.includes("french") &&
@@ -2748,7 +2768,7 @@ async function loadBulletin(
   /* 6) Liste matières pour le bulletin */
   const subjectsForReport = orderedSubjectIds.map((sid) => {
     const s = subjectById.get(sid);
-    const name = s?.name || s?.code || "Matière";
+    const name = displaySubjectName(sid, s?.name || s?.code || "Matière");
     const info = coeffBySubject.get(sid);
     const coeffBulletin = info ? info.coeff : 1;
 
@@ -2970,7 +2990,7 @@ async function loadBulletin(
             if (!orderedSubjectIds.includes(sid)) return []; // éviter matières hors bulletin
 
             const meta = subjectInfoById.get(sid) || { name: "", code: "" };
-            const subjectName = meta.name || meta.code || "Matière";
+            const subjectName = displaySubjectName(sid, meta.name || meta.code || "Matière");
 
             return [
               {
@@ -3068,7 +3088,7 @@ async function loadBulletin(
           if (!target) continue;
 
           const meta = subjectInfoById.get(sid) || { name: "", code: "" };
-          const subjectName = meta.name || meta.code || "Matière";
+          const subjectName = displaySubjectName(sid, meta.name || meta.code || "Matière");
 
           target.items.push({
             id: `virt-${sid}`,
@@ -3107,6 +3127,7 @@ async function loadBulletin(
       subjectInfoById,
       coeffBySubject,
       educationType: educationContext.educationType,
+      displaySubjectName,
     });
 
     groupedSubjectIds = new Set<string>();
@@ -3974,7 +3995,7 @@ async function loadBulletin(
     const annualSubjectsForReport = annualOrderedSubjectIds
       .map((sid) => {
         const s = subjectById.get(sid);
-        const name = (s as any)?.name || (s as any)?.code || "Matière";
+        const name = displaySubjectName(sid, (s as any)?.name || (s as any)?.code || "Matière");
         const info = coeffBySubject.get(sid);
         const coeffBulletin = info ? info.coeff : 1;
         const includeInAverage = isCSCA && isCSCALatinOrReligionSubjectMeta(s as any)

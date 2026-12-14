@@ -54,25 +54,24 @@ export async function GET() {
   if (!institution) return json({ error: "institution_not_found" }, 404);
   const configuration = parseSchoolCyclesSettings(institution.settings_json);
 
-  // No invented subject lists: only disciplines actually activated for this school.
+  // Toutes les écoles peuvent personnaliser leurs matières actives.
+  // La configuration des cycles reste facultative et indépendante.
   let subjects: Array<{ id: string; name: string }> = [];
-  if (configuration.enabled) {
-    const relation = await auth.service.from("institution_subjects")
-      .select("subject_id,custom_name").eq("institution_id", auth.institutionId)
-      .eq("is_active", true).limit(501);
-    if (relation.error) return json({ error: "subjects_load_failed" }, 503);
-    if ((relation.data || []).length >= 501) return json({ error: "too_many_subjects" }, 503);
-    const ids = [...new Set((relation.data || []).map((row) => row.subject_id))];
-    if (ids.length) {
-      const results = await auth.service.from("subjects").select("id,name")
-        .in("id", ids).limit(501);
-      if (results.error) return json({ error: "subjects_load_failed" }, 503);
-      const byId = new Map((results.data || []).map(row => [row.id, row.name]));
-      subjects = (relation.data || []).map(row => ({
-        id: row.subject_id,
-        name: String(row.custom_name || byId.get(row.subject_id) || row.subject_id),
-      })).sort((a, b) => a.name.localeCompare(b.name, "fr"));
-    }
+  const relation = await auth.service.from("institution_subjects")
+    .select("subject_id,custom_name").eq("institution_id", auth.institutionId)
+    .eq("is_active", true).limit(501);
+  if (relation.error) return json({ error: "subjects_load_failed" }, 503);
+  if ((relation.data || []).length >= 501) return json({ error: "too_many_subjects" }, 503);
+  const ids = [...new Set((relation.data || []).map((row) => row.subject_id))];
+  if (ids.length) {
+    const results = await auth.service.from("subjects").select("id,name")
+      .in("id", ids).limit(501);
+    if (results.error) return json({ error: "subjects_load_failed" }, 503);
+    const byId = new Map((results.data || []).map(row => [row.id, row.name]));
+    subjects = (relation.data || []).map(row => ({
+      id: row.subject_id,
+      name: String(row.custom_name || byId.get(row.subject_id) || row.subject_id),
+    })).sort((a, b) => a.name.localeCompare(b.name, "fr"));
   }
 
   return json({
@@ -169,9 +168,15 @@ export async function PATCH(req: NextRequest) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return json({ error: "invalid_subject_classification" }, 400);
   }
-  const root = (body as Record<string, unknown>).subjectTracksByCycle;
-  if (!root || typeof root !== "object" || Array.isArray(root)) {
+  const payload = body as Record<string, unknown>;
+  const root = payload.subjectTracksByCycle;
+  const customNames = payload.customNames;
+  if ((!root || typeof root !== "object" || Array.isArray(root)) &&
+      (customNames === undefined || !customNames || typeof customNames !== "object" || Array.isArray(customNames))) {
     return json({ error: "invalid_subject_classification" }, 400);
+  }
+  if (customNames !== undefined && (!customNames || typeof customNames !== "object" || Array.isArray(customNames))) {
+    return json({ error: "invalid_custom_subject_names" }, 400);
   }
 
   const { data: school, error } = await auth.service.from("institutions")
@@ -183,16 +188,17 @@ export async function PATCH(req: NextRequest) {
   }
   const stored = asSettingsJson(school.settings_json);
   const current = parseSchoolCyclesSettings(stored);
-  if (!current.enabled) return json({ error: "school_cycles_not_enabled" }, 409);
+  const namesOnly = customNames !== undefined && (root === undefined || root === null);
+  if (!current.enabled && !namesOnly) return json({ error: "school_cycles_not_enabled" }, 409);
 
-  const supplied = root as Record<string, unknown>;
-  if (Object.keys(supplied).some(key => !current.enabledCycles.includes(key as SchoolCycle))) {
+  const supplied = (root && typeof root === "object" && !Array.isArray(root) ? root : {}) as Record<string, unknown>;
+  if (!namesOnly && Object.keys(supplied).some(key => !current.enabledCycles.includes(key as SchoolCycle))) {
     return json({ error: "cycle_not_allowed" }, 400);
   }
   const mapping: SchoolCyclesSettings["subjectTracksByCycle"] = {};
   const referenced = new Set<string>();
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  for (const cycle of current.enabledCycles) {
+  for (const cycle of (namesOnly ? [] : current.enabledCycles)) {
     const perCycle = supplied[cycle] ?? current.subjectTracksByCycle[cycle] ?? {};
     if (!perCycle || typeof perCycle !== "object" || Array.isArray(perCycle)) {
       return json({ error: "invalid_cycle_subjects" }, 400);
@@ -228,9 +234,46 @@ export async function PATCH(req: NextRequest) {
   const rawCycles = asSettingsJson(stored[SCHOOL_CYCLES_SETTINGS_KEY]);
   const savedMapping = asSettingsJson(rawCycles.subjectTracksByCycle);
   const updated = { ...rawCycles, ...current, subjectTracksByCycle: { ...savedMapping, ...mapping } };
-  const next = { ...stored, [SCHOOL_CYCLES_SETTINGS_KEY]: updated };
-  const write = await writeSchoolSettings(auth.service, auth.institutionId, school.settings_json, next);
+  const next = namesOnly ? stored : { ...stored, [SCHOOL_CYCLES_SETTINGS_KEY]: updated };
+  const customNameEntries = customNames === undefined
+    ? null
+    : Object.entries(customNames as Record<string, unknown>);
+  // L'identifiant est ensuite vérifié par la requête institutionnelle ci-dessous.
+  // Ne pas imposer ici un format UUID : la base reste la source de vérité.
+  const invalidCustomEntry = customNameEntries?.find(([id, value]) =>
+    !id.trim() || id.length > 64 || typeof value !== "string" || value.trim().length > 80);
+  if (customNameEntries && (customNameEntries.length > 250 || invalidCustomEntry)) {
+    return json({ error: "invalid_custom_subject_names" }, 400);
+  }
+  if (customNameEntries?.length) {
+    const ids = customNameEntries.map(([id]) => id);
+    const active = await auth.service.from("institution_subjects")
+      .select("subject_id").eq("institution_id", auth.institutionId)
+      .eq("is_active", true).in("subject_id", ids).limit(501);
+    if (active.error) return json({ error: "subjects_load_failed" }, 503);
+    const allowed = new Set((active.data || []).map(row => row.subject_id));
+    if (ids.some(id => !allowed.has(id))) return json({ error: "foreign_or_inactive_subject" }, 403);
+  }
+
+  const write = namesOnly
+    ? { revision: schoolSettingsRevision(school.settings_json) }
+    : await writeSchoolSettings(auth.service, auth.institutionId, school.settings_json, next);
   if ("error" in write) return json({ error: write.error }, write.status);
+
+  // Display-name overrides are scoped to this institution; canonical subjects stay untouched.
+  if (customNameEntries) {
+    const entries = customNameEntries;
+    const ids = entries.map(([id]) => id);
+    if (ids.length) {
+      for (const [subjectId, value] of entries) {
+        const name = String(value).trim();
+        const result = await auth.service.from("institution_subjects")
+          .update({ custom_name: name || null })
+          .eq("institution_id", auth.institutionId).eq("subject_id", subjectId);
+        if (result.error) return json({ error: "custom_subject_name_save_failed" }, 503);
+      }
+    }
+  }
 
   return json({ ok: true, configuration: parseSchoolCyclesSettings(next), revision: write.revision });
 }

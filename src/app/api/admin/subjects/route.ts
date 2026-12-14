@@ -48,6 +48,7 @@ export async function GET() {
       id,
       is_active,
       subject_id,
+      custom_name,
       subjects:subject_id (id, name)
     `
     )
@@ -66,7 +67,7 @@ export async function GET() {
     const instId = String(row.id); // institution_subjects.id
     const subj = (row as any).subjects;
     const subjId = subj?.id ? String(subj.id) : String(row.subject_id);
-    const subjName = subj?.name ? String(subj.name).trim() : "Matière";
+    const subjName = String((row as any).custom_name || subj?.name || "Matière").trim();
 
     items.push({
       id: subjId,                 // <- subjects.id (global)
