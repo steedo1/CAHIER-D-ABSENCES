@@ -73,14 +73,3 @@
     font: 16px/1.6 sans-serif;
   }
 }
-
-
-/* The thin gold footer rule and its Mon Cahier label are decorative.
-   They were the only elements overflowing onto an otherwise blank second
-   sheet on primary Franco-Arabic printouts. Keep the real signature/stamp
-   block; omit only this decorative strip in print. */
-@media print {
-  .specialized-print-root .specialized-document .footerLine {
-    display: none !important;
-  }
-}
