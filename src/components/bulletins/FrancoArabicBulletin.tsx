@@ -71,6 +71,10 @@ export type BulletinProgram = {
   /** Internal level assessments may be printed with blank, unpublished marks. */
   isInternalEvaluation?: boolean;
   primarySubjectScores?: boolean;
+  /** EPC Dimbokro: show /10 on every primary subject row, even without a mark. */
+  showPrimarySubjectDenominator?: boolean;
+  /** EPC Dimbokro CM1/CM2: render existing Arabic custom labels with explicit RTL shaping. */
+  formatNativeArabicSubjectNames?: boolean;
   teacherName?: string | null;
   subjects: BulletinSubject[];
   generalAverage: number | null;
@@ -233,6 +237,10 @@ function CourseTable({ program, compact }: { program: BulletinProgram; compact: 
   // Only secondary-school report cards present disciplinary coefficients.
   const secondary = /^(secondaire|secondary)$/i.test(program.cycle.trim());
   const primaryTeachers = new Set(program.subjects.map(row => row.teacherName).filter(Boolean));
+  const subjectDenominator = (row: BulletinSubject) => row.denominator || program.denominator ||
+    (program.showPrimarySubjectDenominator ? 10 : 0);
+  const showPrimarySubjectScores = program.primarySubjectScores || program.ciPrimaryFrench ||
+    program.showPrimarySubjectDenominator;
   const subjectTeachers = !secondary && primaryTeachers.size > 1;
   return <table className={`${styles.marks} ${compact ? styles.compactMarks : ""} ${subjectTeachers ? styles.marksWithTeachers : ""}`}>
     <thead><tr>
@@ -252,7 +260,9 @@ function CourseTable({ program, compact }: { program: BulletinProgram; compact: 
         <td className={styles.subjectCell}>
           {program.track === "arabic" && (row.arabicName || primaryArabicSubjectLabel(row.name))
             ? <ArabicFrench arabic={row.arabicName || primaryArabicSubjectLabel(row.name)!} french={row.name} />
-            : <span dir="auto">{row.name}</span>}
+            : program.track === "arabic" && program.formatNativeArabicSubjectNames && /[\u0600-\u06FF]/.test(row.name)
+              ? <bdi lang="ar" dir="rtl" className={styles.arabicText}>{row.name}</bdi>
+              : <span dir="auto">{row.name}</span>}
           {program.track !== "arabic" && row.arabicName && <small lang="ar" dir="rtl">{row.arabicName}</small>}
           {program.historicalSecondary && row.subjectRank != null &&
             <small>{program.track === "arabic"
@@ -263,8 +273,10 @@ function CourseTable({ program, compact }: { program: BulletinProgram; compact: 
                 ? <ArabicFrench arabic="المعلم" french="Enseignant" /> : "Enseignant"} : {row.teacherName}</small>}
         </td>
         {secondary && <td>{number(row.coefficient, row.coefficient !== null && row.coefficient % 1 !== 0 ? 1 : 0)}</td>}
-        <td className={styles.markCell}>{(program.primarySubjectScores || program.ciPrimaryFrench)
-          ? (row.average === null ? "" : `${number(row.average)}/${row.denominator || program.denominator}`)
+        <td className={styles.markCell}>{showPrimarySubjectScores
+          ? (row.average === null
+            ? program.showPrimarySubjectDenominator ? `—/${subjectDenominator(row)}` : ""
+            : `${number(row.average)}/${subjectDenominator(row)}`)
           : number(row.average)}</td>
         {!compact && <td>{program.isInternalEvaluation && row.classAverage == null ? "" : number(row.classAverage)}</td>}
         {!compact && <td className={styles.observation}>{row.observation || (program.ciPrimaryFrench ? ciPrimaryFrenchAppreciation(row.average, row.denominator || program.denominator) : null) || (program.isInternalEvaluation ? "" : "—")}</td>}

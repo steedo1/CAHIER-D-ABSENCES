@@ -462,6 +462,10 @@ export async function loadSpecializedBulletin(input: {
         const program: BulletinProgram = { track: draft.track, cycle: SCHOOL_CYCLE_OPTIONS.find(option => option.id === cycle)?.label || cycle, level, className: schoolClass.label || level,
           ciPrimaryFrench: isCiPrimaryFrench,
           primarySubjectScores: !!primaryEvent || isCiPrimaryFrench || (cycle === "primary" && draft.track === "arabic" && primaryDenominators !== undefined),
+          showPrimarySubjectDenominator: input.institutionCode === "E020684" && cycle === "primary" &&
+            draft.track === "arabic" && ["CP1", "CP2", "CM1", "CM2"].includes(level),
+          formatNativeArabicSubjectNames: input.institutionCode === "E020684" && cycle === "primary" &&
+            draft.track === "arabic" && ["CM1", "CM2"].includes(level),
           teacherName: cycle === "primary" ? primaryTeacherName(draft.track) : null,
           year, period: period.label || period.code || "", denominator: draft.maximumScore || 0,
           subjects: bulletinSubjectRows,
