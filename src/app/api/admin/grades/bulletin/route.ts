@@ -2092,9 +2092,9 @@ async function loadBulletin(
     .eq("class_id", classId);
 
   if (activeOnly) {
-    enrollQuery = enrollQuery.is("end_date", null).lte("start_date", new Date().toISOString().slice(0, 10));
+    enrollQuery = enrollQuery.is("end_date", null);
   } else if (!hasDateFilter) {
-    enrollQuery = enrollQuery.is("end_date", null).lte("start_date", new Date().toISOString().slice(0, 10));
+    enrollQuery = enrollQuery.is("end_date", null);
   } else {
     // Mode historique explicite : présent au moins une partie de la période.
     if (dateFrom) enrollQuery = enrollQuery.or(`end_date.gte.${dateFrom},end_date.is.null`);
