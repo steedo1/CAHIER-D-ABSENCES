@@ -355,3 +355,25 @@
 .primaryPage.combinedPage.passagePage .summary { margin-top: .6mm; }
 .primaryPage.combinedPage.passagePage .appreciation { min-height: 6mm; margin: .6mm 1mm; padding: 1mm; }
 .primaryPage.combinedPage.passagePage .footer { margin-top: 1mm; }
+
+
+/* Print-fit: preserve every signature and the complete decorative footer on one A4. */
+@media print {
+  .primaryPage.combinedPage:not(.passagePage) .header {
+    padding-top: 2.5mm;
+  }
+  .primaryPage.combinedPage:not(.passagePage) .brandLine {
+    min-height: 25mm;
+  }
+  .primaryPage.combinedPage:not(.passagePage) .body {
+    padding-top: 2.5mm;
+    padding-bottom: 2mm;
+  }
+  .primaryPage.combinedPage:not(.passagePage) .footer {
+    margin-top: 2mm;
+  }
+  .primaryPage.combinedPage:not(.passagePage) .footerLine {
+    margin-top: 1.5mm;
+    padding-top: 1.6mm;
+  }
+}
