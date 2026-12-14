@@ -90,6 +90,6 @@ test("primary franco-arabic bulletin footer keeps the stamp heading without the 
     "utf8",
   );
   assert.match(source, /Cachet de l’établissement/);
-  assert.doesNotMatch(source, /Signature\\s*\\/\\s*cachet/);
-  assert.doesNotMatch(source, /model\\.school\\.city \\|\\| "Lieu"/);
+  assert.doesNotMatch(source, /Signature\s*\/\s*cachet/);
+  assert.doesNotMatch(source, /model\.school\.city \|\| "Lieu"/);
 });
