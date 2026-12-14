@@ -861,10 +861,9 @@ export default function DistinctionsStudentsPage() {
     const rows: Candidate[] = [];
     for (const loaded of loadedClasses) {
       for (const student of loaded.students) {
-        const conductDetails = student.conductDetails || null;
-        const conduct = numberOrNull(
-          conductDetails?.conduct_final_avg20 ?? conductDetails?.total ?? student.conduct_avg,
-        );
+        // La conduite officielle est déjà calculée et fournie par le bulletin.
+        // Ne pas la remplacer par une seconde lecture de l'API conduite.
+        const conduct = numberOrNull(student.conduct_avg);
         const general = numberOrNull(student.general_avg);
         let ranking = general;
         let familyCount = 0;
@@ -881,7 +880,7 @@ export default function DistinctionsStudentsPage() {
             average: general,
             conduct,
             coverageComplete: student.coverage_is_complete,
-            absenceCount: conductDetails?.absence_count ?? null,
+            absenceCount: student.conductDetails?.absence_count ?? null,
           },
           settings.students,
         );
@@ -916,8 +915,8 @@ export default function DistinctionsStudentsPage() {
           official_rank: numberOrNull(student.rank),
           honour_rank: null,
           family_subject_count: familyCount,
-          absence_count: numberOrNull(conductDetails?.absence_count),
-          tardy_count: numberOrNull(conductDetails?.tardy_count),
+          absence_count: numberOrNull(student.conductDetails?.absence_count),
+          tardy_count: numberOrNull(student.conductDetails?.tardy_count),
           tier: mode === "individual" ? eligibility.tier : null,
           status,
           reasons,
