@@ -75,14 +75,12 @@
 }
 
 
-/* Keep each specialized primary Franco-Arabic bulletin on ONE physical A4.
-   The content was overflowing only at the bottom (signature/stamp moved to
-   page 2). Chromium print zoom scales the whole document, while the adjusted
-   CSS dimensions preserve the exact 210 × 297 mm paper footprint. */
+/* The thin gold footer rule and its Mon Cahier label are decorative.
+   They were the only elements overflowing onto an otherwise blank second
+   sheet on primary Franco-Arabic printouts. Keep the real signature/stamp
+   block; omit only this decorative strip in print. */
 @media print {
-  .specialized-print-root > .specialized-document > article {
-    zoom: .94 !important;
-    width: 223.404mm !important;
-    min-height: 315.957mm !important;
+  .specialized-print-root .specialized-document .footerLine {
+    display: none !important;
   }
 }
