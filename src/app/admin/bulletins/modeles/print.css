@@ -43,6 +43,16 @@
     width: 210mm !important;
     box-shadow: none !important;
   }
+  /* Keep each franco-arabic primary bulletin on one A4 sheet.
+     Scale the complete document uniformly so the footer, signatures and stamp
+     stay attached to the marks instead of spilling onto a second sheet. */
+  .specialized-print-root > .specialized-document {
+    width: 228.261mm !important;
+    zoom: .92 !important;
+  }
+  .specialized-print-root > .specialized-document > article {
+    width: 228.261mm !important;
+  }
   .specialized-print-root > article,
   .specialized-print-root > .specialized-document {
     break-after: page;
