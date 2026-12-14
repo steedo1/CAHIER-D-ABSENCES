@@ -3,9 +3,11 @@ on:
   push:
     branches:
       - fix/distinctions-bulletin-conduct-20261214
+      - fix/distinctions-ignore-coverage-20261214
     paths:
       - '.github/workflows/distinctions-build.yml'
       - 'src/app/admin/distinctions/page.tsx'
+      - 'src/lib/distinctions.ts'
       - 'package.json'
       - 'package-lock.json'
 permissions:
