@@ -47,7 +47,7 @@ export async function GET(req:NextRequest){
    const choices=applicable.filter(p=>p.is_active!==false&&p.start_date&&p.end_date&&reportTerm(p)===term);
    if(choices.length!==1)return fail("AMBIGUOUS_PERIOD","Trimestre absent ou ambigu pour "+info.label+". Vérifiez les périodes de la classe.",422);
    const period=choices[0];
-   const enrollments=await readDespsEnrollmentPages<Enrollment>((from,to)=>service.from("class_enrollments").select("student_id,official_track_code,students(gender,birthdate,nationality,is_repeater,is_affecte,institution_id)").eq("class_id",raw.id).is("end_date",null).order("student_id").range(from,to) as unknown as PromiseLike<{data:Enrollment[]|null;error:unknown}>);
+   const enrollments=await readDespsEnrollmentPages<Enrollment>((from,to)=>service.from("class_enrollments").select("student_id,official_track_code,students(gender,birthdate,nationality,is_repeater,is_affecte,institution_id)").eq("class_id",raw.id).is("end_date",null).lte("start_date",new Date().toISOString().slice(0,10)).order("student_id").range(from,to) as unknown as PromiseLike<{data:Enrollment[]|null;error:unknown}>);
    const roster=new Map<string,{entry:Enrollment;meta:StudentMeta}>();
    for(const entry of enrollments){
     const id=String(entry.student_id||""),meta=Array.isArray(entry.students)?entry.students[0]:entry.students;
