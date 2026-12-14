@@ -19,7 +19,7 @@ test("le seuil inclut 5/10, zéro est une note et le taux est calculé sur les m
 
 test("les notes et présences indéterminées ne sont jamais transformées en absence ou en zéro",()=>{
   const p:CompositionPupil={id:"5",level:"CP1",gender:"F",applicable:true,composed:null,average:null};
-  assert.deepEqual(compositionCounts([p],"T"),[1,0,null,null,null]);
+  assert.deepEqual(compositionCounts([p],"T"),[1,null,null,null,null]);
   assert.deepEqual(compositionCounts([{...p,composed:true}],"T"),[1,1,null,null,null]);
   assert.deepEqual(compositionCounts([{...p,applicable:false}],"T"),[1,null,null,null,null]);
 });
