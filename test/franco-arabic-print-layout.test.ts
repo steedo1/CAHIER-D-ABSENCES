@@ -82,3 +82,14 @@ test("Super Admin has no bulletin editor or preview route", () => {
   const superPage = readFileSync(path("../src/app/super/cycles/page.tsx"), "utf8");
   assert.doesNotMatch(superPage, /bulletins-preview|maquettes professionnelles de bulletins/i);
 });
+
+
+test("primary franco-arabic bulletin footer keeps the stamp heading without the redundant place/signature caption", () => {
+  const source = readFileSync(
+    new URL("../src/components/bulletins/FrancoArabicBulletin.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /Cachet de l’établissement/);
+  assert.doesNotMatch(source, /Signature\s*\/\s*cachet/);
+  assert.doesNotMatch(source, /model\.school\.city \|\| "Lieu"/);
+});
