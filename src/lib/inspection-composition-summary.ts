@@ -14,16 +14,19 @@ export function compositionCounts(pupils: readonly CompositionPupil[], scope: "G
   // Les ventilations G/F comptent les élèves dont le sexe est renseigné ;
   // le total conserve tous les inscrits.
   const rows=pupils.filter(p=>scope==="T"||genderIndex(p.gender)===(scope==="G"?0:1));
+  if(rows.length===0)return [0,null,null,null,null];
   const applicable=rows.filter(p=>p.applicable);
-  if(rows.length>0&&applicable.length===0)return [rows.length,null,null,null,null];
+  if(applicable.length===0)return [rows.length,null,null,null,null];
+  const knownPresence=applicable.filter(p=>p.composed!==null);
   const present=applicable.filter(p=>p.composed===true);
+  const presenceCount=knownPresence.length?present.length:null;
   const knownAverages=present.filter(p=>p.average!==null&&Number.isFinite(p.average)&&p.average>=0&&p.average<=10);
-  const allConfirmedAbsent=present.length===0&&applicable.every(p=>p.composed!==null);
+  const allConfirmedAbsent=present.length===0&&knownPresence.length===applicable.length;
   const hasKnownAverage=knownAverages.length>0;
   const admitted=hasKnownAverage||allConfirmedAbsent?knownAverages.filter(p=>p.average!>=5).length:null;
   const below=admitted===null?null:knownAverages.length-admitted;
   const rate=hasKnownAverage?100*admitted!/knownAverages.length:null;
-  return [rows.length,present.length,admitted,below,rate];
+  return [rows.length,presenceCount,admitted,below,rate];
 }
 const esc=(v:unknown)=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c));
 const dateFr=(date:string)=>date.split("-").reverse().join("/");
