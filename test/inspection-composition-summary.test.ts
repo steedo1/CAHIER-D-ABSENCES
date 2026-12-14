@@ -19,7 +19,7 @@ test("les notes et présences indéterminées ne sont pas assimilées à des abs
   assert.deepEqual(compositionCounts([p],"T"),[1,null,null,null,null]);
   assert.deepEqual(compositionCounts([{...p,composed:true}],"T"),[1,1,null,null,null]);
   assert.deepEqual(compositionCounts([{...p,applicable:false}],"T"),[1,null,null,null,null]);
-  assert.deepEqual(compositionCounts([{...p,gender:""}],"G"),[null,null,null,null,null]);
+  assert.deepEqual(compositionCounts([{...p,gender:""}],"G"),[0,null,null,null,null]);
 });
 const school={academicYear:"2026-2027",schoolName:"EPC Dimbokro",inspection:"IEPP DIMBOKRO",locality:"Dimbokro",dimbokro:true,ministry:"MEN"};
 const event={code:"COMP1",label:"Composition",date:"2026-12-10",kind:"internal"};
@@ -46,4 +46,30 @@ test("le tableau statistique sélectionne la dernière composition passée du cu
   assert.equal(defaultInspectionComposition(events.filter(e=>e.tracks.includes("arabic")),"2026-12-12"),"COMP1");
   assert.equal(defaultInspectionComposition(events.filter(e=>e.tracks.includes("french")),"2026-12-12"),"INTERNAL_FR");
   assert.equal(defaultInspectionComposition(events.filter(e=>e.tracks.includes("arabic")),"2027-02-04"),"COMP2");
+});
+
+test("les résultats connus restent visibles malgré les statuts et moyennes indéterminés",()=>{
+  const partial:CompositionPupil[]=[
+    {id:"10",level:"CP2",gender:"M",applicable:true,composed:null,average:null},
+    {id:"11",level:"CP2",gender:"M",applicable:true,composed:true,average:6},
+    {id:"12",level:"CP2",gender:"M",applicable:true,composed:true,average:null},
+    {id:"13",level:"CP2",gender:"",applicable:true,composed:true,average:4},
+  ];
+  assert.deepEqual(compositionCounts(partial,"G"),[3,2,1,0,100]);
+  assert.deepEqual(compositionCounts(partial,"F"),[0,null,null,null,null]);
+  assert.deepEqual(compositionCounts(partial,"T"),[4,3,1,1,50]);
+  const html=buildCompositionSummaryHtml(school,{event,pupils:partial,track:"french",warnings:[]}, "1","DIMBOKRO");
+  assert.match(html,/STATISTIQUES PARTIELLES/);
+  assert.match(html,/1 statut\\(s\\) indéterminé\\(s\\)/);
+  assert.match(html,/1 moyenne\\(s\\) indéterminée\\(s\\)/);
+  assert.match(html,/note manquante n’est ni un zéro ni une absence/);
+});
+test("un sexe inconnu ne bloque pas la ventilation des sexes connus",()=>{
+  const partial:CompositionPupil[]=[
+    {id:"20",level:"CP2",gender:"M",applicable:true,composed:true,average:5},
+    {id:"21",level:"CP2",gender:"",applicable:true,composed:true,average:4},
+  ];
+  assert.deepEqual(compositionCounts(partial,"G"),[1,1,1,0,100]);
+  assert.deepEqual(compositionCounts(partial,"F"),[0,null,null,null,null]);
+  assert.deepEqual(compositionCounts(partial,"T"),[2,2,2,0,100]);
 });
