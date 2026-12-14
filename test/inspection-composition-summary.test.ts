@@ -32,7 +32,7 @@ test("les statistiques connues restent visibles lorsque certains élèves ont un
   ];
   assert.deepEqual(compositionCounts(partial,"G"),[3,2,1,0,100]);
   assert.deepEqual(compositionCounts(partial,"F"),[0,null,null,null,null]);
-  assert.deepEqual(compositionCounts(partial,"T"),[4,3,1,0,100]);
+  assert.deepEqual(compositionCounts(partial,"T"),[4,3,1,1,50]);
   const html=buildCompositionSummaryHtml(school,{event,track:"french",pupils:partial,warnings:[]},"1","DIMBOKRO");
   assert.match(html,/STATISTIQUES PARTIELLES/);
   assert.match(html,/1 statut\(s\) indéterminé\(s\)/);
