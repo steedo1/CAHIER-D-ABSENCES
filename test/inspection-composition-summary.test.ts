@@ -19,10 +19,26 @@ test("les notes et présences indéterminées ne sont pas assimilées à des abs
   assert.deepEqual(compositionCounts([p],"T"),[1,null,null,null,null]);
   assert.deepEqual(compositionCounts([{...p,composed:true}],"T"),[1,1,null,null,null]);
   assert.deepEqual(compositionCounts([{...p,applicable:false}],"T"),[1,null,null,null,null]);
-  assert.deepEqual(compositionCounts([{...p,gender:""}],"G"),[null,null,null,null,null]);
+  assert.deepEqual(compositionCounts([{...p,gender:""}],"G"),[0,null,null,null,null]);
 });
 const school={academicYear:"2026-2027",schoolName:"EPC Dimbokro",inspection:"IEPP DIMBOKRO",locality:"Dimbokro",dimbokro:true,ministry:"MEN"};
 const event={code:"COMP1",label:"Composition",date:"2026-12-10",kind:"internal"};
+test("les statistiques connues restent visibles lorsque certains élèves ont un statut ou une moyenne indéterminés",()=>{
+  const partial:CompositionPupil[]=[
+    {id:"10",level:"CP2",gender:"M",applicable:true,composed:null,average:null},
+    {id:"11",level:"CP2",gender:"M",applicable:true,composed:true,average:6},
+    {id:"12",level:"CP2",gender:"M",applicable:true,composed:true,average:null},
+    {id:"13",level:"CP2",gender:"",applicable:true,composed:true,average:4},
+  ];
+  assert.deepEqual(compositionCounts(partial,"G"),[3,2,1,0,100]);
+  assert.deepEqual(compositionCounts(partial,"F"),[0,null,null,null,null]);
+  assert.deepEqual(compositionCounts(partial,"T"),[4,3,1,0,100]);
+  const html=buildCompositionSummaryHtml(school,{event,track:"french",pupils:partial,warnings:[]},"1","DIMBOKRO");
+  assert.match(html,/STATISTIQUES PARTIELLES/);
+  assert.match(html,/1 statut\(s\) indéterminé\(s\)/);
+  assert.match(html,/1 moyenne\(s\) indéterminée\(s\)/);
+  assert.match(html,/note manquante n’est ni un zéro ni une absence/);
+});
 test("le nom demandé est réservé aux deux fiches et non aux autres établissements",()=>{
   assert.equal(inspectionCompositionSchoolName("EPC Dimbokro"),"École Islamique Franco Arabe");
   assert.equal(inspectionCompositionSchoolName("EPV Les Étoiles"),"EPV Les Étoiles");
