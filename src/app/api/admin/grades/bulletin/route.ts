@@ -2109,6 +2109,21 @@ async function loadBulletin(
     return NextResponse.json({ ok: false, error: "CLASS_STUDENTS_ERROR" }, { status: 500 });
   }
 
+  const bulletinAcademicYear =
+    periodMeta.academic_year ?? classRow.academic_year ?? academicYearForPeriods ?? null;
+
+  const periodNcOverrideMap =
+    dateFrom && dateTo
+      ? await loadBulletinNcOverrideMap(srvClient, {
+          institutionId,
+          classId: classRow.id,
+          academicYear: bulletinAcademicYear,
+          from: dateFrom,
+          to: dateTo,
+          scope: "period",
+        })
+      : new Map<string, BulletinNcOverrideRow>();
+
   // ✅ Déduplication défensive : évite les doublons si une correction d’import
   // a laissé plusieurs lignes d’inscription pour le même élève.
   const classStudentMap = new Map<string, ClassStudentRow>();
@@ -2147,7 +2162,10 @@ async function loadBulletin(
       }
     }
   }
-  const classStudents = Array.from(classStudentMap.values());
+  // Un élève explicitement marqué NC pour cette période est exclu du bulletin :
+  // il ne participe ni à l'effectif, ni aux rangs, ni aux calculs collectifs.
+  const classStudents = Array.from(classStudentMap.values())
+    .filter((cs) => !periodNcOverrideMap.has(String(cs.student_id)));
   const studentIds = classStudents.map((cs) => cs.student_id);
   const classTrack = normalizeCoeffLevelKey(classRow.official_track_code);
   // Correctif limité aux divisions A1/A2 du même niveau.
@@ -2174,21 +2192,6 @@ async function loadBulletin(
     }
     return new Map(Array.from(groups.values()).flatMap(group => Array.from(buildRankMapFromAverageMap(group))));
   };
-
-  const bulletinAcademicYear =
-    periodMeta.academic_year ?? classRow.academic_year ?? academicYearForPeriods ?? null;
-
-  const periodNcOverrideMap =
-    dateFrom && dateTo
-      ? await loadBulletinNcOverrideMap(srvClient, {
-          institutionId,
-          classId: classRow.id,
-          academicYear: bulletinAcademicYear,
-          from: dateFrom,
-          to: dateTo,
-          scope: "period",
-        })
-      : new Map<string, BulletinNcOverrideRow>();
 
   // Si aucun élève : on renvoie structure minimale (non cassant)
   if (!classStudents.length) {
