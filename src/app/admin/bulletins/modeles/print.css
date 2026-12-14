@@ -73,3 +73,16 @@
     font: 16px/1.6 sans-serif;
   }
 }
+
+
+/* Keep each specialized primary Franco-Arabic bulletin on ONE physical A4.
+   The content was overflowing only at the bottom (signature/stamp moved to
+   page 2). Chromium print zoom scales the whole document, while the adjusted
+   CSS dimensions preserve the exact 210 × 297 mm paper footprint. */
+@media print {
+  .specialized-print-root > .specialized-document > article {
+    zoom: .94 !important;
+    width: 223.404mm !important;
+    min-height: 315.957mm !important;
+  }
+}
