@@ -154,9 +154,9 @@ test("EPC primary Arabic bulletins keep /10 visible on empty subject rows and sh
       })));
       const rows = [...container.querySelectorAll("tbody tr")];
       assert.equal(rows.length, 2);
-      assert.match(rows[0].querySelector(".markCell")?.textContent || "", /—\\/10/,
+      assert.equal(rows[0].querySelector(".markCell")?.textContent, "—/10",
         level + ": empty subject still displays its /10 scale");
-      assert.match(rows[1].querySelector(".markCell")?.textContent || "", /8,00\\/10/,
+      assert.equal(rows[1].querySelector(".markCell")?.textContent, "8,00/10",
         level + ": graded subject keeps its /10 scale");
       const nativeArabic = [...container.querySelectorAll('bdi[lang="ar"][dir="rtl"]')]
         .find(node => node.textContent === label);
