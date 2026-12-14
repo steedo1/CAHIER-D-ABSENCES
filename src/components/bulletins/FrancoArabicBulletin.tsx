@@ -242,6 +242,10 @@ function CourseTable({ program, compact }: { program: BulletinProgram; compact: 
   const showPrimarySubjectScores = program.primarySubjectScores || program.ciPrimaryFrench ||
     program.showPrimarySubjectDenominator;
   const subjectTeachers = !secondary && primaryTeachers.size > 1;
+  const subjectDenominator = (row: BulletinSubject) => row.denominator || program.denominator ||
+    (program.showPrimarySubjectDenominator ? 10 : 0);
+  const showPrimarySubjectScores = program.primarySubjectScores || program.ciPrimaryFrench ||
+    program.showPrimarySubjectDenominator;
   return <table className={`${styles.marks} ${compact ? styles.compactMarks : ""} ${subjectTeachers ? styles.marksWithTeachers : ""}`}>
     <thead><tr>
       <th scope="col" className={styles.subjectColumn}>{program.track === "arabic"
