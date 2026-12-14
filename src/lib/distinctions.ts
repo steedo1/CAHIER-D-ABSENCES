@@ -423,9 +423,9 @@ export function evaluateStudentEligibility(
   if (!Number.isFinite(average)) reasons.push("Moyenne académique indisponible");
   if (!Number.isFinite(conduct)) reasons.push("Moyenne de conduite indisponible");
 
-  if (settings.require_complete_grades && input.coverageComplete === false) {
-    reasons.push("Notes de la période incomplètes");
-  }
+  // Un élève classé au bulletin reste évaluable même si certaines matières
+  // ne comportent pas de note. La complétude de saisie ne constitue pas un
+  // motif d’exclusion d’une distinction individuelle.
 
   if (
     settings.independent_absence_limit_enabled &&
