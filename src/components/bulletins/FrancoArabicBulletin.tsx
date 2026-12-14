@@ -260,7 +260,7 @@ function CourseTable({ program, compact }: { program: BulletinProgram; compact: 
         <td className={styles.subjectCell}>
           {program.track === "arabic" && (row.arabicName || primaryArabicSubjectLabel(row.name))
             ? <ArabicFrench arabic={row.arabicName || primaryArabicSubjectLabel(row.name)!} french={row.name} />
-            : program.track === "arabic" && program.formatNativeArabicSubjectNames && /[\\u0600-\\u06FF]/.test(row.name)
+            : program.track === "arabic" && program.formatNativeArabicSubjectNames && /[\u0600-\u06FF]/.test(row.name)
               ? <bdi lang="ar" dir="rtl" className={styles.arabicText}>{row.name}</bdi>
               : <span dir="auto">{row.name}</span>}
           {program.track !== "arabic" && row.arabicName && <small lang="ar" dir="rtl">{row.arabicName}</small>}
