@@ -421,9 +421,6 @@ function Footer({ model, programs, ordinary, directionStampPng }: {
           : "Cachet de l’établissement"}</span><div className={`${styles.stampSpace} ${directionStampPng ? styles.stampSpaceWithImage : ""}`}>
           {directionStampPng && <img src={directionStampPng} className={styles.digitalDirectionStamp} alt="Cachet et signature de la direction" />}
         </div>
-        <strong>{model.school.city || "Lieu"} · {arabic
-          ? <ArabicFrench arabic="التوقيع / الختم" french="Signature / cachet" />
-          : "Signature / cachet"}</strong>
       </div>
     </div>
     <div className={styles.footerLine}>
