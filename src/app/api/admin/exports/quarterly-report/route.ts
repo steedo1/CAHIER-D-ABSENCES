@@ -63,12 +63,20 @@ export async function GET(req:NextRequest){
    if(bulletin.class?.id!==raw.id||bulletin.class?.academic_year!==year||bulletin.period?.from!==period.start_date||bulletin.period?.to!==period.end_date)return fail("BULLETIN_SCOPE_MISMATCH","Le bulletin ne correspond pas au trimestre sélectionné : "+info.label+".",409);
    if(bulletin.specialized?.engine==="specialized")return fail("SPECIALIZED_REPORT","Cette classe utilise un bulletin spécialisé. Utilisez Rapports scolaires pour ce programme.",422);
    if(!Array.isArray(bulletin.items))return fail("BULLETIN_INVALID","Réponse du bulletin invalide : "+info.label+".",502);
-   // Une décision NC administrative liée à ce bulletin retire l'élève du bilan
-   // trimestriel, mais ne modifie jamais son inscription administrative.
-   const forcedNcIds=new Set((bulletin.items as Item[])
-    .filter(item=>item.admin_forced_nc===true)
-    .map(item=>String(item.student_id||""))
-    .filter(Boolean));
+   // Le moteur bulletin retire les élèves NC de classStudents avant de construire
+   // bulletin.items : leurs identifiants ne peuvent donc pas être déduits de ces items.
+   // Lire la décision NC à sa source pour aligner le bilan sans toucher aux inscriptions.
+   const {data:ncRows,error:ncError}=await service.from("bulletin_nc_overrides")
+    .select("student_id")
+    .eq("institution_id",institutionId)
+    .eq("class_id",raw.id)
+    .eq("academic_year",year)
+    .eq("period_from",period.start_date!)
+    .eq("period_to",period.end_date!)
+    .eq("scope","period")
+    .eq("is_nc",true);
+   if(ncError)return fail("NC_DECISIONS_UNAVAILABLE","Impossible de vérifier les décisions NC du trimestre : "+info.label+".",503);
+   const forcedNcIds=new Set((ncRows||[]).map(row=>String(row.student_id||"")).filter(Boolean));
    const effectiveRoster=new Map([...roster].filter(([id])=>!forcedNcIds.has(id)));
    const items=new Map<string,Item>();
    for(const item of bulletin.items as Item[]){
