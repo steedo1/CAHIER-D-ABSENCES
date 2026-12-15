@@ -110,7 +110,7 @@ test("second-cycle T1 class template keeps every enrolled student even without a
   assert.deepEqual(prepared.sheets[0].clearRanges, ["A3:T1000"]);
   assert.equal(prepared.sheets[0].aoa[1].length, 20);
   assert.equal(prepared.sheets[0].aoa[2][0], "");
-  assert.equal(prepared.sheets[0].aoa[2][1], "Test 7");
+  assert.equal(prepared.sheets[0].aoa[2][1], "7 Test");
   assert.equal(prepared.sheets[0].aoa[2][10], 11);
 });
 
