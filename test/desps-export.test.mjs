@@ -64,7 +64,7 @@ function fixture(entries, values = [null, null, null], options = {}) {
     "@/lib/supabaseAdmin": { getSupabaseServiceClient: () => database },
   };
   const route = evaluate("src/app/api/admin/exports/averages/route.ts", imports,
-    "\nexports.helpers = { loadClasses, loadStudentMeta, prepareDespsOfficialTermExport, prepareDespsOfficialAnnualExport, sendPreparedWorkbook, validateOfficialStudentRegistry };",
+    "\nexports.helpers = { loadClasses, loadStudentMeta, prepareDespsOfficialTermExport, prepareDespsSecondCycleTerm1Export, prepareDespsOfficialAnnualExport, sendPreparedWorkbook, validateOfficialStudentRegistry };",
     { fetch: async input => {
       const url = new URL(input), classId = url.searchParams.get("class_id"); fetches.push(url);
       const periodIndex = periods.findIndex(p => p.start_date === url.searchParams.get("from"));
@@ -94,6 +94,26 @@ test("official class-filtered workbook contains only that class and preserves NC
   assert.equal(f.fetches.length, 1); assert.equal(f.fetches[0].searchParams.get("class_id"), classA.id);
   assert.equal(f.fetches[0].searchParams.get("export_light"), "true");
 });
+test("second-cycle T1 class template keeps every enrolled student even without a matricule", async () => {
+  const f = fixture([enrollment(classA, 1)], [11, null, null]);
+  const secondCycle = { ...classA, id: "62865d09-b6d5-4164-bc7a-ef288ee3c1e4",
+    label: "1EREA1_1", level: "première", official_track_code: "1erea1" };
+  f.tables.classes.push(secondCycle);
+  const row = enrollment(secondCycle, 7);
+  row.students.matricule = null;
+  f.tables.class_enrollments.push(row);
+  f.params.classId = secondCycle.id;
+
+  const prepared = await f.helpers.prepareDespsSecondCycleTerm1Export(f.params);
+  assert.equal(prepared.error, undefined);
+  assert.equal(prepared.templateFileName, "recueil_moyennes_deuxieme_cycle_t1.xlsx.b64");
+  assert.deepEqual(prepared.sheets[0].clearRanges, ["A3:T1000"]);
+  assert.equal(prepared.sheets[0].aoa[1].length, 20);
+  assert.equal(prepared.sheets[0].aoa[2][0], "");
+  assert.equal(prepared.sheets[0].aoa[2][1], "Test 7");
+  assert.equal(prepared.sheets[0].aoa[2][10], 11);
+});
+
 test("annual workbook weights each subject 1/2/2 and retains bulletin general averages", async () => {
   const f = fixture([enrollment(classA, 1)], [2, 12, 12]);
   const prepared = await f.helpers.prepareDespsOfficialAnnualExport(f.params);
