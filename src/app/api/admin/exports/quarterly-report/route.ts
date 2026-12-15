@@ -63,11 +63,22 @@ export async function GET(req:NextRequest){
    if(bulletin.class?.id!==raw.id||bulletin.class?.academic_year!==year||bulletin.period?.from!==period.start_date||bulletin.period?.to!==period.end_date)return fail("BULLETIN_SCOPE_MISMATCH","Le bulletin ne correspond pas au trimestre sélectionné : "+info.label+".",409);
    if(bulletin.specialized?.engine==="specialized")return fail("SPECIALIZED_REPORT","Cette classe utilise un bulletin spécialisé. Utilisez Rapports scolaires pour ce programme.",422);
    if(!Array.isArray(bulletin.items))return fail("BULLETIN_INVALID","Réponse du bulletin invalide : "+info.label+".",502);
+   // Une décision NC administrative liée à ce bulletin retire l'élève du bilan
+   // trimestriel, mais ne modifie jamais son inscription administrative.
+   const forcedNcIds=new Set((bulletin.items as Item[])
+    .filter(item=>item.admin_forced_nc===true)
+    .map(item=>String(item.student_id||""))
+    .filter(Boolean));
+   const effectiveRoster=new Map([...roster].filter(([id])=>!forcedNcIds.has(id)));
    const items=new Map<string,Item>();
-   for(const item of bulletin.items as Item[]){if(!roster.has(item.student_id)||items.has(item.student_id))return fail("ROSTER_MISMATCH","Le bulletin et les inscriptions actives divergent : "+info.label+".",409);items.set(item.student_id,item);}
-   if(items.size!==roster.size)return fail("ROSTER_MISMATCH","Le bulletin et les inscriptions actives divergent : "+info.label+".",409);
+   for(const item of bulletin.items as Item[]){
+    if(item.admin_forced_nc===true)continue;
+    if(!effectiveRoster.has(item.student_id)||items.has(item.student_id))return fail("ROSTER_MISMATCH","Le bulletin et les inscriptions actives divergent : "+info.label+".",409);
+    items.set(item.student_id,item);
+   }
+   if(items.size!==effectiveRoster.size)return fail("ROSTER_MISMATCH","Le bulletin et les inscriptions actives divergent : "+info.label+".",409);
    const students:ReportClass["students"]=[];
-   for(const [id,{entry,meta}] of roster){
+   for(const [id,{entry,meta}] of effectiveRoster){
     students.push({average:officialQuarterlyAverage(items.get(id)),gender:reportGender(meta.gender),assigned:typeof meta.is_affecte==="boolean"?meta.is_affecte:null,age:reportAge(meta.birthdate,year),nationalityIvory:reportNationality(meta.nationality),repeater:typeof meta.is_repeater==="boolean"?meta.is_repeater:null,promotion:individualPromotion(entry.official_track_code,info.promotion)});
    }
    data.push({...info,students});
