@@ -131,6 +131,28 @@ export async function loadSpecializedBulletin(input: {
         .select("id,subject_id,level,code,label,short_label,coeff_in_subject,order_index,is_active")
         .eq("institution_id", institutionId).order("order_index").order("id").range(from, to)),
     ]);
+    // Apply period-level administrative NC decisions to the specialized bulletin roster too.
+    // Keep students in administrative enrollments and preserve their calculated marks/ranks;
+    // only omit their bulletin documents and adjust the displayed class size.
+    const { data: ncOverrideRows, error: ncOverrideError } = await service
+      .from("bulletin_nc_overrides")
+      .select("student_id")
+      .eq("institution_id", institutionId)
+      .eq("class_id", schoolClass.id)
+      .eq("academic_year", year)
+      .eq("period_from", period.start_date)
+      .eq("period_to", period.end_date)
+      .eq("scope", "period")
+      .eq("is_nc", true);
+    if (ncOverrideError) {
+      return json({ ok: false, error: "BULLETIN_NC_OVERRIDES_UNAVAILABLE" }, 503);
+    }
+    const forcedNcStudentIds = new Set((ncOverrideRows || [])
+      .map(row => String(row.student_id || "").trim()).filter(Boolean));
+    const effectiveClassSize = (track: TeachingTrack) =>
+      [...students.keys()].filter(id => !forcedNcStudentIds.has(id) &&
+        (cycle !== "primary" || studentTracks(id).includes(track))).length;
+
     // A specialized teaching class may contain a pupil enrolled administratively
     // in its French/Arabic counterpart. Re-verify home enrollment and grade.
     // Historical bulletin flow above this function remains untouched.
@@ -425,7 +447,10 @@ export async function loadSpecializedBulletin(input: {
         tally.total += subject.average; tally.count += 1; subjectTotals.set(key, tally);
       }
     }
-    const documents: SpecializedBulletinPayload["documents"] = results.filter(row => cycle !== "primary" || row.drafts.length > 0).map(({ student, drafts }) => {
+    const documents: SpecializedBulletinPayload["documents"] = results
+      .filter(row => !forcedNcStudentIds.has(row.student.id))
+      .filter(row => cycle !== "primary" || row.drafts.length > 0)
+      .map(({ student, drafts }) => {
       const document: BulletinDocument = {
         school: { name: input.institutionName || "", code: input.institutionCode, isFrancoArabic: isBilingualSchool(school),
           generalDirectorName: input.institutionHeadName, generalDirectorTitle: input.institutionHeadTitle },
@@ -490,7 +515,7 @@ export async function loadSpecializedBulletin(input: {
           teacherName: cycle === "primary" ? primaryTeacherName(draft.track) : null,
           year, period: period.label || period.code || "", denominator: draft.maximumScore || 0,
           subjects: bulletinSubjectRows,
-          generalAverage: draft.generalAverage, rank, classSize: cycle === "primary" ? [...students.keys()].filter(id => studentTracks(id).includes(draft.track)).length : students.size,
+          generalAverage: draft.generalAverage, rank, classSize: effectiveClassSize(draft.track),
           ...(passageMode ? { primaryAnnual: { ordinary: annualOrdinary,
             ordinaryAverage: annualComplete ? Math.round((annualOrdinary.reduce((sum, item) => sum + (item.average as number), 0) / annualOrdinary.length) * 100) / 100 : null,
             passageAverage: draft.generalAverage, annualAverage, decision: annualDecision } } : {}),
