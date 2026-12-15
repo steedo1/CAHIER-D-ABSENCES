@@ -418,7 +418,452 @@ async function fetchBulletin(req: NextRequest, cls: ClassRow, period: GradePerio
   return json;
 }
 
+async function loadActiveEnrollmentCounts(params: {
+  srv: ReturnType<typeof getSupabaseServiceClient>;
+  institutionId: string;
+  classes: ClassRow[];
+}) {
+  const out = new Map<string, number>();
+  const classIds = params.classes.map((cls) => cls.id).filter(Boolean);
+  for (const classId of classIds) out.set(classId, 0);
+  if (!classIds.length) return out;
+
+  // Source of truth for the report's "Effectif": distinct pupils whose
+  // enrollment in this class is still open. Do not derive it from bulletin
+  // rows, which may be unavailable or filtered independently.
+  const { data, error } = await params.srv
+    .from("class_enrollments")
+    .select("class_id,student_id")
+    .eq("institution_id", params.institutionId)
+    .in("class_id", classIds)
+    .is("end_date", null)
+    .limit(50000);
+
+  if (error) {
+    throw new Error(`ACTIVE_ENROLLMENT_COUNTS_ERROR: ${error.message}`);
+  }
+
+  const studentsByClass = new Map<string, Set<string>>();
+  for (const row of (data || []) as any[]) {
+    const classId = cleanText(row.class_id);
+    const studentId = cleanText(row.student_id);
+    if (!classId || !studentId || !out.has(classId)) continue;
+    if (!studentsByClass.has(classId)) studentsByClass.set(classId, new Set());
+    studentsByClass.get(classId)!.add(studentId);
+  }
+
+  for (const [classId, studentIds] of studentsByClass) {
+    out.set(classId, studentIds.size);
+  }
+  return out;
+}
+
 async function loadAbsenceCounts(params: {
+  srv: ReturnType<typeof getSupabaseServiceClient>;
+  institutionId: string;
+  classes: ClassRow[];
+  from: string;
+  to: string;
+}) {
+  const out = new Map<string, { count: number; minutes: number }>();
+  for (const cls of params.classes) out.set(cls.id, { count: 0, minutes: 0 });
+
+  const { data: marks, error } = await params.srv
+    .from("v_mark_minutes")
+    .select("id,class_id,minutes,started_at,status")
+    .eq("institution_id", params.institutionId)
+    .eq("status", "absent")
+    .gte("started_at", `${params.from}T00:00:00.000Z`)
+    .lte("started_at", `${params.to}T23:59:59.999Z`)
+    .limit(50000);
+
+  if (error || !marks?.length) return out;
+
+  for (const row of marks as any[]) {
+    const classId = cleanText(row.class_id);
+    if (!classId || !out.has(classId)) continue;
+    const prev = out.get(classId)!;
+    prev.count += 1;
+    prev.minutes += Number(row.minutes || 0) || 0;
+    out.set(classId, prev);
+  }
+
+  return out;
+}
+
+async function loadEvaluationLeaders(params: {
+  srv: ReturnType<typeof getSupabaseServiceClient>;
+  institutionId: string;
+  classes: ClassRow[];
+  from: string;
+  to: string;
+}) {
+  const classMap = new Map(params.classes.map((c) => [c.id, c]));
+
+  if (!classMap.size) {
+    return {
+      teacher_leaders: [],
+      class_leaders: [],
+      total_published_evaluations: 0,
+    };
+  }
+
+  async function queryEvaluations(withPublicationStatus: boolean) {
+    const select = withPublicationStatus
+      ? "id,class_id,teacher_id,eval_date,is_published,publication_status,classes!inner(id,label,level,academic_year,institution_id)"
+      : "id,class_id,teacher_id,eval_date,is_published,classes!inner(id,label,level,academic_year,institution_id)";
+
+    let query = params.srv
+      .from("grade_evaluations")
+      .select(select)
+      .eq("classes.institution_id", params.institutionId)
+      .gte("eval_date", params.from)
+      .lte("eval_date", params.to)
+      .limit(50000);
+
+    if (withPublicationStatus) {
+      query = query.or("is_published.eq.true,publication_status.eq.published");
+    } else {
+      query = query.eq("is_published", true);
+    }
+
+    return query;
+  }
+
+  let evalRows: any[] = [];
+  const first = await queryEvaluations(true);
+  if (first.error) {
+    const fallback = await queryEvaluations(false);
+    if (!fallback.error) evalRows = (fallback.data || []) as any[];
+  } else {
+    evalRows = (first.data || []) as any[];
+  }
+
+  evalRows = evalRows.filter((row) =>
+    classMap.has(cleanText(row.class_id)),
+  );
+
+  const teacherIds = Array.from(new Set(evalRows.map((e) => cleanText(e.teacher_id)).filter(Boolean)));
+  const teacherNames = await loadTeacherNames(params.srv, teacherIds);
+
+  const byTeacher = new Map<string, Leader>();
+  const byClass = new Map<string, Leader>();
+
+  for (const ev of evalRows) {
+    const teacherId = cleanText(ev.teacher_id) || "unknown";
+    const teacherLabel = teacherId === "unknown" ? "Enseignant non renseigné" : teacherNames.get(teacherId) || "Enseignant";
+    const tPrev = byTeacher.get(teacherId) || { id: teacherId, label: teacherLabel, count: 0 };
+    tPrev.count += 1;
+    byTeacher.set(teacherId, tPrev);
+
+    const classId = cleanText(ev.class_id);
+    const cls = classMap.get(classId);
+    if (!cls) continue;
+    const cPrev = byClass.get(classId) || {
+      id: classId,
+      label: classLabel(cls),
+      count: 0,
+      meta: classLevelLabel(cls),
+    };
+    cPrev.count += 1;
+    byClass.set(classId, cPrev);
+  }
+
+  const sortLeaders = (items: Leader[]) =>
+    items.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "fr", { numeric: true, sensitivity: "base" }));
+
+  return {
+    teacher_leaders: sortLeaders(Array.from(byTeacher.values())).slice(0, 20),
+    class_leaders: sortLeaders(Array.from(byClass.values())).slice(0, 20),
+    total_published_evaluations: evalRows.length,
+  };
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const ctx = await getContext();
+    if ("error" in ctx) return ctx.error;
+
+    const { srv, institutionId } = ctx;
+    const url = new URL(req.url);
+    const requestedAcademicYear = cleanText(url.searchParams.get("academic_year"));
+    const requestedPeriodId = cleanText(url.searchParams.get("period_id"));
+    const requestedReportMode = normalizeForMatch(
+      url.searchParams.get("report_mode") || url.searchParams.get("mode"),
+    );
+    const educationScope = readEducationScopeFromSearchParams(url.searchParams);
+    const isAnnualRequested = requestedReportMode === "annual" || requestedReportMode === "annuel";
+
+    const academicYear = requestedAcademicYear || (await getCurrentAcademicYear(srv, institutionId));
+
+    const [{ data: institution }, { data: classesRaw }, { data: periodsRaw }] = await Promise.all([
+      srv
+        .from("institutions")
+        .select("id,name,logo_url,phone,email,regional_direction,postal_address,status,head_name,head_title,country_name,country_motto,ministry_name,code,settings_json")
+        .eq("id", institutionId)
+        .maybeSingle(),
+      srv
+        .from("classes")
+        .select("id,label,code,level,academic_year,institution_id,official_track_code,education_type,formation_code,formation_level_code")
+        .eq("institution_id", institutionId)
+        .eq("academic_year", academicYear)
+        .order("level", { ascending: true })
+        .order("label", { ascending: true }),
+      srv
+        .from("grade_periods")
+        .select("id,academic_year,code,label,short_label,start_date,end_date,order_index,is_active,coeff")
+        .eq("institution_id", institutionId)
+        .eq("academic_year", academicYear)
+        .order("order_index", { ascending: true }),
+    ]);
+
+    const classes = ((classesRaw || []) as ClassRow[]).filter(
+      (c) => c.id && classMatchesEducationScope(c, educationScope),
+    );
+    const periods = ((periodsRaw || []) as GradePeriodRow[])
+      .filter((p) => p.is_active !== false && p.start_date && p.end_date)
+      .sort((a, b) => {
+        const ai = Number(a.order_index ?? 999);
+        const bi = Number(b.order_index ?? 999);
+        if (ai !== bi) return ai - bi;
+        return String(a.start_date || "").localeCompare(String(b.start_date || ""));
+      });
+
+    const firstPeriod = periods[0] || null;
+    const lastPeriod = periods[periods.length - 1] || null;
+    const selectedPeriod = isAnnualRequested
+      ? lastPeriod
+      : periods.find((p) => p.id === requestedPeriodId) || lastPeriod || null;
+
+    if (!academicYear || !selectedPeriod?.start_date || !selectedPeriod?.end_date) {
+      return NextResponse.json({
+        ok: true,
+        institution,
+        academic_year: academicYear,
+        periods,
+        selected_period: selectedPeriod,
+        mode: "period",
+        top_by_class: [],
+        top_by_level: {},
+        top_by_cycle: {},
+        top_school: [],
+        top_scientific_by_level: {},
+        top_literary_by_level: {},
+        class_merit: [],
+        class_absence_merit: [],
+        teacher_evaluation_leaders: [],
+        class_evaluation_leaders: [],
+        meta: { message: "Aucune période exploitable." },
+      });
+    }
+
+    const isAnnual = Boolean(isAnnualRequested && lastPeriod && selectedPeriod.id === lastPeriod.id);
+    const reportFrom = isAnnual ? firstPeriod?.start_date || selectedPeriod.start_date : selectedPeriod.start_date;
+    const reportTo = isAnnual ? lastPeriod?.end_date || selectedPeriod.end_date : selectedPeriod.end_date;
+
+    const [absenceMap, evalLeaders, activeEnrollmentCounts] = await Promise.all([
+      loadAbsenceCounts({
+        srv,
+        institutionId,
+        classes,
+        from: reportFrom,
+        to: reportTo,
+      }),
+      loadEvaluationLeaders({
+        srv,
+        institutionId,
+        classes,
+        from: reportFrom,
+        to: reportTo,
+      }),
+      loadActiveEnrollmentCounts({
+        srv,
+        institutionId,
+        classes,
+      }),
+    ]);
+
+    const bulletinResults = await Promise.all(
+      classes.map((cls) => fetchBulletin(req, cls, selectedPeriod)),
+    );
+
+    const allStudents: StudentPerformance[] = [];
+    const topByClass: Record<string, StudentPerformance[]> = {};
+    const classSummaries: ClassSummary[] = [];
+
+    classes.forEach((cls, index) => {
+      const res = bulletinResults[index] as BulletinResponse | null;
+      const classStudents: StudentPerformance[] = [];
+      const subjectInfos = new Map<string, { name: string; coeff: number }>();
+
+      for (const s of res?.subjects || []) {
+        const sid = cleanText(s.subject_id);
+        if (!sid) continue;
+        const coeff = Number(s.coeff_bulletin || 1);
+        subjectInfos.set(sid, {
+          name: cleanText(s.subject_name) || "Matière",
+          coeff: Number.isFinite(coeff) && coeff > 0 ? coeff : 1,
+        });
+      }
+
+      for (const item of res?.items || []) {
+        const avg = isAnnual ? annualAverage(item) ?? periodAverage(item) : periodAverage(item);
+        if (avg === null) continue;
+
+        let sciTotal = 0;
+        let sciWeight = 0;
+        let litTotal = 0;
+        let litWeight = 0;
+
+        for (const cell of item.per_subject || []) {
+          const v = cleanNumber(cell.avg20);
+          if (v === null) continue;
+          if (cell.is_nc === true || cell.has_grade === false) continue;
+          const info = subjectInfos.get(cleanText(cell.subject_id));
+          const name = info?.name || "";
+          const weight = info?.coeff || 1;
+          if (isScienceSubject(name)) {
+            sciTotal += v * weight;
+            sciWeight += weight;
+          }
+          if (isLiterarySubject(name)) {
+            litTotal += v * weight;
+            litWeight += weight;
+          }
+        }
+
+        const fullName = cleanText(item.full_name) || "Élève";
+        const names = splitName(fullName);
+        const level = classLevelLabel(cls);
+
+        const row: StudentPerformance = {
+          student_id: cleanText(item.student_id),
+          full_name: fullName,
+          nom: names.nom,
+          prenoms: names.prenoms,
+          matricule: item.matricule ?? null,
+          class_id: cls.id,
+          class_label: classLabel(cls),
+          level,
+          cycle: classCycleLabel(cls, level),
+          moyenne: avg,
+          rang_classe: isAnnual ? cleanNumber(item.annual_rank, 0) : cleanNumber(item.rank, 0),
+          moyenne_scientifique: sciWeight > 0 ? cleanNumber(sciTotal / sciWeight) : null,
+          moyenne_litteraire: litWeight > 0 ? cleanNumber(litTotal / litWeight) : null,
+        };
+
+        classStudents.push(row);
+        allStudents.push(row);
+      }
+
+      classStudents.sort((a, b) => b.moyenne - a.moyenne || a.full_name.localeCompare(b.full_name, "fr"));
+      topByClass[cls.id] = classStudents.slice(0, 3);
+
+      const classAvg = average(classStudents.map((s) => s.moyenne));
+      const abs = absenceMap.get(cls.id) || { count: 0, minutes: 0 };
+      const level = classLevelLabel(cls);
+
+      classSummaries.push({
+        class_id: cls.id,
+        class_label: classLabel(cls),
+        level,
+        cycle: classCycleLabel(cls, level),
+        effectif: activeEnrollmentCounts.get(cls.id) || 0,
+        classes_count: classStudents.length,
+        moyenne_classe: classAvg,
+        absence_count: abs.count,
+        absence_minutes: Math.round(abs.minutes),
+      });
+    });
+
+    const topByLevel: Record<string, StudentPerformance[]> = {};
+    for (const [level, items] of Object.entries(groupBy(allStudents, (s) => s.level))) {
+      topByLevel[level] = topN(items, 3, (s) => s.moyenne);
+    }
+
+    const topByCycle: Record<string, StudentPerformance[]> = {};
+    for (const [cycle, items] of Object.entries(groupBy(allStudents, (s) => s.cycle))) {
+      topByCycle[cycle] = topN(items, 3, (s) => s.moyenne);
+    }
+
+    const topScientificByLevel: Record<string, StudentPerformance[]> = {};
+    for (const [level, items] of Object.entries(groupBy(allStudents, (s) => s.level))) {
+      topScientificByLevel[level] = topN(items, 3, (s) => s.moyenne_scientifique);
+    }
+
+    const topLiteraryByLevel: Record<string, StudentPerformance[]> = {};
+    for (const [level, items] of Object.entries(groupBy(allStudents, (s) => s.level))) {
+      topLiteraryByLevel[level] = topN(items, 3, (s) => s.moyenne_litteraire);
+    }
+
+    const classMerit = classSummaries
+      .slice()
+      .sort((a, b) => {
+        const av = a.moyenne_classe ?? -Infinity;
+        const bv = b.moyenne_classe ?? -Infinity;
+        if (bv !== av) return bv - av;
+        return a.class_label.localeCompare(b.class_label, "fr", { numeric: true, sensitivity: "base" });
+      });
+
+    const classAbsenceMerit = classSummaries
+      .slice()
+      .sort((a, b) => {
+        if (a.absence_count !== b.absence_count) return a.absence_count - b.absence_count;
+        if (a.absence_minutes !== b.absence_minutes) return a.absence_minutes - b.absence_minutes;
+        return (b.moyenne_classe ?? -Infinity) - (a.moyenne_classe ?? -Infinity);
+      });
+
+    return NextResponse.json({
+      ok: true,
+      institution,
+      academic_year: academicYear,
+      periods,
+      selected_period: selectedPeriod,
+      mode: isAnnual ? "annual" : "period",
+      classes: classes.map((c) => ({
+        id: c.id,
+        label: classLabel(c),
+        level: classLevelLabel(c),
+        cycle: classCycleLabel(c, classLevelLabel(c)),
+        academic_year: c.academic_year,
+        education_type: normalizeClassEducationType(c),
+        formation_code: c.formation_code || null,
+        formation_level_code: getClassLevelCode(c) || null,
+      })),
+      top_by_class: classes.map((c) => ({
+        class_id: c.id,
+        class_label: classLabel(c),
+        level: classLevelLabel(c),
+        items: topByClass[c.id] || [],
+      })),
+      top_by_level: topByLevel,
+      top_by_cycle: topByCycle,
+      top_school: topN(allStudents, 3, (s) => s.moyenne),
+      top_scientific_by_level: topScientificByLevel,
+      top_literary_by_level: topLiteraryByLevel,
+      class_merit: classMerit,
+      class_absence_merit: classAbsenceMerit,
+      teacher_evaluation_leaders: evalLeaders.teacher_leaders,
+      class_evaluation_leaders: evalLeaders.class_leaders,
+      meta: {
+        period_label: isAnnual ? "Annuel" : periodLabel(selectedPeriod),
+        report_from: reportFrom,
+        report_to: reportTo,
+        generated_at: new Date().toISOString(),
+        classes_count: classes.length,
+        classed_students_count: allStudents.length,
+        total_published_evaluations: evalLeaders.total_published_evaluations,
+        education_scope: educationScope,
+      },
+    });
+  } catch (e: any) {
+    console.error("[admin/notes/bilan] unexpected error", e);
+    return NextResponse.json(
+      { ok: false, error: e?.message || "BILAN_FAILED" },
+      { status: 500 }
+    );
+  }
+}
   srv: ReturnType<typeof getSupabaseServiceClient>;
   institutionId: string;
   classes: ClassRow[];
