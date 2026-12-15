@@ -3258,6 +3258,187 @@ async function collectOfficialTermStats(params: {
   return { resolvedPeriod, generalByLevel, subjectsByLevel, classes };
 }
 
+
+async function prepareDespsFirstCycleTerm1Export(params: {
+  req: NextRequest;
+  supabase: Awaited<ReturnType<typeof getSupabaseServerClient>>;
+  institutionId: string;
+  institutionName: string;
+  academicYear: string;
+  periodRef: string;
+  classId: string;
+}): Promise<PreparedWorkbook | { error: string; status: number } | null> {
+  const { req, supabase, institutionId, institutionName, academicYear, periodRef, classId } = params;
+  if (!classId) return null;
+
+  const resolvedPeriod = await resolvePeriod({ supabase, institutionId, academicYear, periodRef });
+  if (!resolvedPeriod || resolvedPeriod.requestedKind !== "period") {
+    return { error: "INVALID_PERIOD_REF", status: 400 };
+  }
+
+  const { classes, error: classError } = await loadClasses({
+    supabase,
+    institutionId,
+    academicYear: resolvedPeriod.academicYear,
+    classId,
+  });
+  if (classError) {
+    return { error: classError, status: classError === "INVALID_CLASS_ID" ? 400 : 500 };
+  }
+  if (classes.length !== 1) return { error: "CLASS_NOT_FOUND", status: 404 };
+
+  const cls = classes[0];
+  if (officialCycleKey(officialLevelKey(cls)) !== "first") return null;
+
+  const studentMetaByKey = await loadStudentMeta({
+    supabase,
+    classes,
+    academicYear: resolvedPeriod.academicYear,
+    activeFrom: resolvedPeriod.bulletinFrom,
+  });
+
+  const [bulletinData, conductMap] = await Promise.all([
+    fetchBulletinForClass({
+      req,
+      classId: String(cls.id),
+      from: resolvedPeriod.bulletinFrom,
+      to: resolvedPeriod.bulletinTo,
+    }),
+    fetchConductMap({
+      req,
+      classId: String(cls.id),
+      from: resolvedPeriod.bulletinFrom,
+      to: resolvedPeriod.bulletinTo,
+    }),
+  ]);
+
+  if (!bulletinData) return { error: "BULLETIN_DATA_UNAVAILABLE", status: 502 };
+
+  const { subjectNameById, componentById } = getSubjectMaps(bulletinData);
+  const itemByStudent = new Map<string, BulletinItem>();
+  for (const item of bulletinData.items || []) {
+    itemByStudent.set(String(item.student_id), item);
+  }
+
+  const classKey = String(cls.id);
+  const studentIds = new Set<string>();
+  for (const key of studentMetaByKey.keys()) {
+    if (key.startsWith(\`\${classKey}__\`)) studentIds.add(key.slice(\`\${classKey}__\`.length));
+  }
+  for (const item of bulletinData.items || []) {
+    if (item.student_id) studentIds.add(String(item.student_id));
+  }
+
+  if (!studentIds.size) return { error: "NO_EXPORTABLE_DATA", status: 404 };
+
+  const subjectColumns: Array<{ code: string; header: string }> = [
+    { code: "FRANCAIS", header: "Composition Française" },
+    { code: "ORTHO", header: "Orthographe" },
+    { code: "ORAL", header: "Oral Français" },
+    { code: "ANGLAIS", header: "Anglais" },
+    { code: "HG", header: "Histoire-Géographie" },
+    { code: "MATHS", header: "Mathématiques" },
+    { code: "PHYSIQUE", header: "Sciences Physiques" },
+    { code: "SVT", header: "SVT" },
+    { code: "EPS", header: "E.P.S" },
+    { code: "EDHC", header: "EDHC" },
+    { code: "ART", header: "Arts Plastiques" },
+    { code: "MUS", header: "Musique" },
+    { code: "TIC", header: "TIC" },
+  ];
+
+  const frenchParent = (item: BulletinItem) =>
+    (item.per_subject || []).find((subject) =>
+      labelMatchesHeader(subjectNameById.get(String(subject.subject_id)) || "", "Français")
+    );
+
+  const subjectValue = (item: BulletinItem | undefined, header: string): number | string => {
+    if (!item) return "";
+    if (["Composition Française", "Orthographe", "Oral Français"].includes(header)) {
+      const componentValue = findFrenchComponentAverageForHeader(
+        item,
+        subjectNameById,
+        componentById,
+        header
+      );
+      if (componentValue !== null) return formatDspsNumber(componentValue);
+
+      const parent = frenchParent(item);
+      if (parent?.is_assigned === false) return 22;
+      if (parent?.is_nc === true) return 21;
+      if (header === "Composition Française" && parent?.avg20 !== null && parent?.avg20 !== undefined) {
+        return formatDspsNumber(parent.avg20);
+      }
+      return "";
+    }
+
+    const subject = (item.per_subject || []).find((entry) =>
+      labelMatchesHeader(subjectNameById.get(String(entry.subject_id)) || "", header)
+    );
+    if (!subject) return "";
+    if (subject.is_assigned === false) return 22;
+    if (subject.is_nc === true) return 21;
+    return formatDspsNumber(subject.avg20);
+  };
+
+  const sortedStudentIds = [...studentIds].sort((a, b) => {
+    const ma = studentMetaByKey.get(\`\${classKey}__\${a}\`);
+    const mb = studentMetaByKey.get(\`\${classKey}__\${b}\`);
+    const ia = itemByStudent.get(a);
+    const ib = itemByStudent.get(b);
+    const nameA = \`\${ma?.last_name || ""} \${ma?.first_name || ""}\`.trim() || String(ma?.full_name || ia?.full_name || "");
+    const nameB = \`\${mb?.last_name || ""} \${mb?.first_name || ""}\`.trim() || String(mb?.full_name || ib?.full_name || "");
+    return nameA.localeCompare(nameB, "fr", { sensitivity: "base", numeric: true });
+  });
+
+  const classLabel = String(cls.label || cls.code || "Classe").trim();
+  const yearLabel = String(resolvedPeriod.academicYear || academicYear || "").trim();
+  const headers = [
+    "Matricule", "Nom et prénoms", "Classe", "RANG",
+    ...subjectColumns.map((column) => column.code),
+    "CONDUITE", "BONUS",
+  ];
+
+  const rows = sortedStudentIds.map((studentId) => {
+    const meta = studentMetaByKey.get(\`\${classKey}__\${studentId}\`);
+    const item = itemByStudent.get(studentId);
+    const split = splitStudentName({
+      first_name: meta?.first_name ?? null,
+      last_name: meta?.last_name ?? null,
+      full_name: meta?.full_name ?? item?.full_name ?? null,
+    });
+    const fullName = split.nom_prenoms || String(meta?.full_name || item?.full_name || "").trim();
+
+    return [
+      String(meta?.matricule || item?.matricule || ""),
+      fullName,
+      classLabel,
+      item ? formatDspsRank(item.rank) : "",
+      ...subjectColumns.map((column) => subjectValue(item, column.header)),
+      formatDspsNumber(conductMap.get(studentId) ?? null),
+      formatDspsNumber(item?.general_bonus ?? null),
+    ];
+  });
+
+  return {
+    templateFileName: "recueil_moyennes_premier_cycle_t1.xlsx",
+    outputExtension: "xlsx",
+    filenameBase: [
+      "recueil-moyennes-t1",
+      toFileSafePart(institutionName || "etablissement"),
+      toFileSafePart(yearLabel || "annee"),
+      toFileSafePart(classLabel),
+    ].filter(Boolean).join("_"),
+    mainSheetName: "Saisie",
+    rows: [],
+    sheets: [{
+      sheetName: "Saisie",
+      aoa: [[\`Moyennes - T1 - \${institutionName} \${classLabel} - \${yearLabel}\`], headers, ...rows],
+      clearRanges: ["A3:S1000"],
+    }],
+  };
+}
+
 async function prepareDespsOfficialTermExport(params: {
   req: NextRequest;
   supabase: Awaited<ReturnType<typeof getSupabaseServerClient>>;
@@ -3268,6 +3449,11 @@ async function prepareDespsOfficialTermExport(params: {
   classId: string;
   term: 1 | 2 | 3;
 }): Promise<PreparedWorkbook | { error: string; status: number }> {
+  if (params.term === 1 && params.classId) {
+    const firstCycleExport = await prepareDespsFirstCycleTerm1Export(params);
+    if (firstCycleExport) return firstCycleExport;
+  }
+
   const collected = await collectOfficialTermStats(params);
   if ((collected as { error?: string }).error) {
     return collected as { error: string; status: number };
@@ -3287,7 +3473,7 @@ async function prepareDespsOfficialTermExport(params: {
         : "recueil_moyennes_t3.xlsx",
     outputExtension: "xlsx",
     filenameBase: [
-      `fichier-recueil-moyennes-etablissement-${params.term}e-trimestre`,
+      \`fichier-recueil-moyennes-etablissement-\${params.term}e-trimestre\`,
       toFileSafePart(params.institutionName || "etablissement"),
       toFileSafePart(resolvedPeriod.academicYear || params.academicYear || "annee"),
       classes.length === 1 ? toFileSafePart(String(classes[0].label || classes[0].code || "")) : "toutes-classes",
@@ -3319,7 +3505,6 @@ async function prepareDespsOfficialTermExport(params: {
     ],
   };
 }
-
 function putDfaRow(aoa: unknown[][], rowIndex1: number, level: string, stats: OfficialDfaStats, institutionName: string, exam = false) {
   const r = rowIndex1;
   setAoaCell(aoa, `B${r}`, institutionName);
