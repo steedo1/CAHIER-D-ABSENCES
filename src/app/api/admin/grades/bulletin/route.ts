@@ -1576,6 +1576,13 @@ function applyPeriodNcOverridesToItems(
   }
 }
 
+function excludeForcedNcFromBulletin<T extends { admin_forced_nc?: boolean }>(items: T[]): T[] {
+  // Un élève explicitement déclaré NC pour cette période reste inscrit dans la classe,
+  // mais ne figure pas dans l'effectif des bulletins publiés. Les notes et rangs
+  // des autres élèves sont calculés avant ce filtrage et ne sont donc pas recalculés.
+  return items.filter((item) => item.admin_forced_nc !== true);
+}
+
 async function attachOfficialEndOfYearDecisions(
   srv: SupabaseClient,
   items: any[],
@@ -2470,10 +2477,11 @@ async function loadBulletin(
 
     applyPeriodNcOverridesToItems(baseItems, periodNcOverrideMap);
 
+    const bulletinItems = excludeForcedNcFromBulletin(baseItems);
     const itemsForResponse = exportLight
-      ? baseItems
+      ? bulletinItems
       : await attachQrPng(
-          await addQrToItems(srvClient, baseItems, {
+          await addQrToItems(srvClient, bulletinItems, {
             createQr,
             origin,
             institutionId,
@@ -4225,10 +4233,11 @@ async function loadBulletin(
   }
 
   // ✅ Les exports statistiques n'ont pas besoin des QR/PNG : on évite ce traitement lourd.
+  const bulletinItems = excludeForcedNcFromBulletin(items);
   const itemsForResponse = exportLight
-    ? items
+    ? bulletinItems
     : await attachQrPng(
-        await addQrToItems(srvClient, items, {
+        await addQrToItems(srvClient, bulletinItems, {
           createQr,
           origin,
           institutionId,
