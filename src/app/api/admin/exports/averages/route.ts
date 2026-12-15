@@ -3323,7 +3323,7 @@ async function prepareDespsFirstCycleTerm1Export(params: {
   const classKey = String(cls.id);
   const studentIds = new Set<string>();
   for (const key of studentMetaByKey.keys()) {
-    if (key.startsWith(\`\${classKey}__\`)) studentIds.add(key.slice(\`\${classKey}__\`.length));
+    if (key.startsWith(`${classKey}__`)) studentIds.add(key.slice(`${classKey}__`.length));
   }
   for (const item of bulletinData.items || []) {
     if (item.student_id) studentIds.add(String(item.student_id));
@@ -3382,12 +3382,12 @@ async function prepareDespsFirstCycleTerm1Export(params: {
   };
 
   const sortedStudentIds = [...studentIds].sort((a, b) => {
-    const ma = studentMetaByKey.get(\`\${classKey}__\${a}\`);
-    const mb = studentMetaByKey.get(\`\${classKey}__\${b}\`);
+    const ma = studentMetaByKey.get(`${classKey}__${a}`);
+    const mb = studentMetaByKey.get(`${classKey}__${b}`);
     const ia = itemByStudent.get(a);
     const ib = itemByStudent.get(b);
-    const nameA = \`\${ma?.last_name || ""} \${ma?.first_name || ""}\`.trim() || String(ma?.full_name || ia?.full_name || "");
-    const nameB = \`\${mb?.last_name || ""} \${mb?.first_name || ""}\`.trim() || String(mb?.full_name || ib?.full_name || "");
+    const nameA = `${ma?.last_name || ""} ${ma?.first_name || ""}`.trim() || String(ma?.full_name || ia?.full_name || "");
+    const nameB = `${mb?.last_name || ""} ${mb?.first_name || ""}`.trim() || String(mb?.full_name || ib?.full_name || "");
     return nameA.localeCompare(nameB, "fr", { sensitivity: "base", numeric: true });
   });
 
@@ -3400,7 +3400,7 @@ async function prepareDespsFirstCycleTerm1Export(params: {
   ];
 
   const rows = sortedStudentIds.map((studentId) => {
-    const meta = studentMetaByKey.get(\`\${classKey}__\${studentId}\`);
+    const meta = studentMetaByKey.get(`${classKey}__${studentId}`);
     const item = itemByStudent.get(studentId);
     const split = splitStudentName({
       first_name: meta?.first_name ?? null,
@@ -3433,7 +3433,7 @@ async function prepareDespsFirstCycleTerm1Export(params: {
     rows: [],
     sheets: [{
       sheetName: "Saisie",
-      aoa: [[\`Moyennes - T1 - \${institutionName} \${classLabel} - \${yearLabel}\`], headers, ...rows],
+      aoa: [[`Moyennes - T1 - ${institutionName} ${classLabel} - ${yearLabel}`], headers, ...rows],
       clearRanges: ["A3:S1000"],
     }],
   };
@@ -3473,7 +3473,7 @@ async function prepareDespsOfficialTermExport(params: {
         : "recueil_moyennes_t3.xlsx",
     outputExtension: "xlsx",
     filenameBase: [
-      \`fichier-recueil-moyennes-etablissement-\${params.term}e-trimestre\`,
+      `fichier-recueil-moyennes-etablissement-${params.term}e-trimestre`,
       toFileSafePart(params.institutionName || "etablissement"),
       toFileSafePart(resolvedPeriod.academicYear || params.academicYear || "annee"),
       classes.length === 1 ? toFileSafePart(String(classes[0].label || classes[0].code || "")) : "toutes-classes",
