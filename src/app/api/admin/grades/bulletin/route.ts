@@ -1576,7 +1576,7 @@ function applyPeriodNcOverridesToItems(
   }
 }
 
-function excludeForcedNcFromBulletin<T extends { admin_forced_nc?: boolean }>(items: T[]): T[] {
+function excludeForcedNcFromBulletin<T>(items: T[]): T[] {
   // Un élève explicitement déclaré NC pour cette période reste inscrit dans la classe,
   // mais ne figure pas dans l'effectif des bulletins publiés. Les notes et rangs
   // des autres élèves sont calculés avant ce filtrage et ne sont donc pas recalculés.
