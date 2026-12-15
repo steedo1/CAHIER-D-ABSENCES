@@ -64,7 +64,7 @@ function fixture(entries, values = [null, null, null], options = {}) {
     "@/lib/supabaseAdmin": { getSupabaseServiceClient: () => database },
   };
   const route = evaluate("src/app/api/admin/exports/averages/route.ts", imports,
-    "\nexports.helpers = { loadClasses, loadStudentMeta, prepareDespsOfficialTermExport, prepareDespsSecondCycleTerm1Export, prepareDespsOfficialAnnualExport, sendPreparedWorkbook, validateOfficialStudentRegistry };",
+    "\nexports.helpers = { loadClasses, loadStudentMeta, prepareDespsOfficialTermExport, prepareDespsFirstCycleTerm1Export, prepareDespsSecondCycleTerm1Export, prepareDespsOfficialAnnualExport, sendPreparedWorkbook, validateOfficialStudentRegistry };",
     { fetch: async input => {
       const url = new URL(input), classId = url.searchParams.get("class_id"); fetches.push(url);
       const periodIndex = periods.findIndex(p => p.start_date === url.searchParams.get("from"));
@@ -94,6 +94,25 @@ test("official class-filtered workbook contains only that class and preserves NC
   assert.equal(f.fetches.length, 1); assert.equal(f.fetches[0].searchParams.get("class_id"), classA.id);
   assert.equal(f.fetches[0].searchParams.get("export_light"), "true");
 });
+test("first-cycle template is strictly restricted to T1 and keeps students without matricule", async () => {
+  const row = enrollment(classA, 7);
+  row.students.matricule = null;
+  const f = fixture([row], [11, null, null]);
+
+  const wrongPeriod = { ...f.params, periodRef: `period:${periods[1].id}` };
+  const rejected = await f.helpers.prepareDespsFirstCycleTerm1Export(wrongPeriod);
+  assert.equal(rejected.error, "INVALID_PERIOD_REF");
+  assert.equal(f.fetches.length, 0, "a non-T1 period must be rejected before fetching bulletin data");
+
+  const prepared = await f.helpers.prepareDespsFirstCycleTerm1Export(f.params);
+  assert.equal(prepared.error, undefined);
+  assert.equal(prepared.templateFileName, "recueil_moyennes_premier_cycle_t1.xlsx.b64");
+  assert.equal(prepared.sheets[0].aoa[2][0], "", "missing matricule remains blank and does not remove the student");
+  assert.equal(prepared.sheets[0].aoa[2][1], "7 Test");
+  assert.equal(f.fetches.length, 1);
+  assert.equal(f.fetches[0].searchParams.get("from"), periods[0].start_date);
+});
+
 test("second-cycle T1 class template keeps every enrolled student even without a matricule", async () => {
   const f = fixture([enrollment(classA, 1)], [11, null, null]);
   const secondCycle = { ...classA, id: "62865d09-b6d5-4164-bc7a-ef288ee3c1e4",
