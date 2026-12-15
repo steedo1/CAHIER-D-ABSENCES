@@ -422,13 +422,15 @@ async function loadActiveEnrollmentCounts(params: {
   srv: ReturnType<typeof getSupabaseServiceClient>;
   institutionId: string;
   classes: ClassRow[];
+  period: GradePeriodRow;
 }) {
   const out = new Map<string, number>();
   const classIds = params.classes.map((cls) => cls.id).filter(Boolean);
   for (const classId of classIds) out.set(classId, 0);
   if (!classIds.length) return out;
 
-  // Effectif is counted from distinct pupils with an open enrollment.
+  // Effectif de bulletin = inscriptions actives, moins les élèves explicitement NC
+  // pour la période sélectionnée. L'inscription administrative reste intacte.
   const { data, error } = await params.srv
     .from("class_enrollments")
     .select("class_id,student_id")
@@ -447,6 +449,28 @@ async function loadActiveEnrollmentCounts(params: {
     if (!studentsByClass.has(classId)) studentsByClass.set(classId, new Set());
     studentsByClass.get(classId)!.add(studentId);
   }
+
+  if (params.period.start_date && params.period.end_date && params.period.academic_year) {
+    const { data: ncRows, error: ncError } = await params.srv
+      .from("bulletin_nc_overrides")
+      .select("class_id,student_id")
+      .eq("institution_id", params.institutionId)
+      .in("class_id", classIds)
+      .eq("academic_year", params.period.academic_year)
+      .eq("period_from", params.period.start_date)
+      .eq("period_to", params.period.end_date)
+      .eq("scope", "period")
+      .eq("is_nc", true)
+      .limit(50000);
+
+    // Une absence de table sur une ancienne base ne doit pas bloquer le bilan.
+    if (!ncError) {
+      for (const row of (ncRows || []) as any[]) {
+        studentsByClass.get(cleanText(row.class_id))?.delete(cleanText(row.student_id));
+      }
+    }
+  }
+
   for (const [classId, studentIds] of studentsByClass) out.set(classId, studentIds.size);
   return out;
 }
@@ -669,7 +693,7 @@ export async function GET(req: NextRequest) {
         from: reportFrom,
         to: reportTo,
       }),
-      loadActiveEnrollmentCounts({ srv, institutionId, classes }),
+      loadActiveEnrollmentCounts({ srv, institutionId, classes, period: selectedPeriod }),
     ]);
 
     const bulletinResults = await Promise.all(
