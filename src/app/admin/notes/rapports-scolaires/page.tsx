@@ -218,7 +218,7 @@ export default function RapportsScolairesPage() {
           const params = new URLSearchParams({
             class_id: cls.id, academic_year: academicYear,
             period_id: p.id, grading_period_id: p.id, from: p.start_date, to: p.end_date,
-            export_light: "1", active_only: "false",
+            export_light: "1", active_only: "true",
           });
           const [roster, bulletin] = await Promise.all([
             getJson<ReportRosterResponse>("/api/admin/classes/" + encodeURIComponent(cls.id) +
@@ -362,7 +362,6 @@ export default function RapportsScolairesPage() {
         </div>
         {error && <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">{error}</p>}
         {notice && <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{notice}</p>}
-        <p className="mt-3 text-xs text-slate-500">Le PDF utilise l'impression du navigateur. Aucun document n'est enregistré dans Supabase. Les périodes incompatibles entre classes bloquent le rapport global au lieu de produire un total incomplet.</p>
         {calculatedAt && <p className="mt-2 text-xs text-slate-600">
           Dernier calcul : {new Date(calculatedAt).toLocaleString("fr-FR")}. Relancez « Afficher le rapport » après une modification des notes.
         </p>}
