@@ -149,10 +149,6 @@ export async function loadSpecializedBulletin(input: {
     }
     const forcedNcStudentIds = new Set((ncOverrideRows || [])
       .map(row => String(row.student_id || "").trim()).filter(Boolean));
-    const effectiveClassSize = (track: TeachingTrack) =>
-      [...students.keys()].filter(id => !forcedNcStudentIds.has(id) &&
-        (cycle !== "primary" || studentTracks(id).includes(track))).length;
-
     // A specialized teaching class may contain a pupil enrolled administratively
     // in its French/Arabic counterpart. Re-verify home enrollment and grade.
     // Historical bulletin flow above this function remains untouched.
@@ -202,6 +198,10 @@ export async function loadSpecializedBulletin(input: {
       }
       students.set(student.id, student);
     }
+    const effectiveClassSize = (track: TeachingTrack) =>
+      [...students.keys()].filter(id => !forcedNcStudentIds.has(id) &&
+        (cycle !== "primary" || studentTracks(id).includes(track))).length;
+
     const evaluationById = new Map(evaluations.map(row => [row.id, row]));
     const trackBySubject = new Map(activeSubjects.map(row => [row.subject_id,
       resolveEvaluationTeachingTrack(input.settingsJson, cycle, row.subject_id)]));
