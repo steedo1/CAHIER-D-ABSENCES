@@ -3352,23 +3352,31 @@ async function prepareDespsFirstCycleTerm1Export(params: {
       labelMatchesHeader(subjectNameById.get(String(subject.subject_id)) || "", "Français")
     );
 
+  const formatOptionalNumber = (value: unknown): number | string =>
+    value === null || value === undefined || value === "" ? "" : formatDspsNumber(value);
+
+  const frenchComponentValue = (item: BulletinItem, header: string): number | string => {
+    for (const component of item.per_subject_components || []) {
+      const subjectLabel = subjectNameById.get(String(component.subject_id)) || "";
+      if (!labelMatchesHeader(subjectLabel, "Français")) continue;
+      const metadata = componentById.get(String(component.component_id));
+      const componentLabel = String(metadata?.short_label || metadata?.label || "");
+      if (!labelMatchesHeader(componentLabel, header)) continue;
+      return formatOptionalNumber(component.avg20);
+    }
+    return "";
+  };
+
   const subjectValue = (item: BulletinItem | undefined, header: string): number | string => {
     if (!item) return "";
     if (["Composition Française", "Orthographe", "Oral Français"].includes(header)) {
-      const componentValue = findFrenchComponentAverageForHeader(
-        item,
-        subjectNameById,
-        componentById,
-        header
-      );
-      if (componentValue !== null) return formatDspsNumber(componentValue);
+      const componentValue = frenchComponentValue(item, header);
+      if (componentValue !== "") return componentValue;
 
       const parent = frenchParent(item);
       if (parent?.is_assigned === false) return 22;
       if (parent?.is_nc === true) return 21;
-      if (header === "Composition Française" && parent?.avg20 !== null && parent?.avg20 !== undefined) {
-        return formatDspsNumber(parent.avg20);
-      }
+      if (header === "Composition Française") return formatOptionalNumber(parent?.avg20);
       return "";
     }
 
@@ -3378,7 +3386,7 @@ async function prepareDespsFirstCycleTerm1Export(params: {
     if (!subject) return "";
     if (subject.is_assigned === false) return 22;
     if (subject.is_nc === true) return 21;
-    return formatDspsNumber(subject.avg20);
+    return formatOptionalNumber(subject.avg20);
   };
 
   const sortedStudentIds = [...studentIds].sort((a, b) => {
@@ -3413,15 +3421,15 @@ async function prepareDespsFirstCycleTerm1Export(params: {
       String(meta?.matricule || item?.matricule || ""),
       fullName,
       classLabel,
-      item ? formatDspsRank(item.rank) : "",
+      item ? formatOptionalNumber(item.rank) === "" ? "" : formatDspsRank(item.rank) : "",
       ...subjectColumns.map((column) => subjectValue(item, column.header)),
-      formatDspsNumber(conductMap.get(studentId) ?? null),
-      formatDspsNumber(item?.general_bonus ?? null),
+      formatOptionalNumber(conductMap.get(studentId)),
+      formatOptionalNumber(item?.general_bonus),
     ];
   });
 
   return {
-    templateFileName: "recueil_moyennes_premier_cycle_t1.xlsx",
+    templateFileName: "recueil_moyennes_premier_cycle_t1.xlsx.b64",
     outputExtension: "xlsx",
     filenameBase: [
       "recueil-moyennes-t1",
@@ -4209,7 +4217,11 @@ function applyAoaToTemplateSheet(XLSX: any, ws: any, sheet: PreparedSheet) {
 async function sendTemplateWorkbook(prepared: PreparedWorkbook) {
   try {
     const XLSX = await import("xlsx");
-    const templateBuffer = await fs.readFile(despsTemplatePath(prepared.templateFileName!));
+    const templateFileName = prepared.templateFileName!;
+    const templateRaw = await fs.readFile(despsTemplatePath(templateFileName));
+    const templateBuffer = templateFileName.endsWith(".b64")
+      ? Buffer.from(templateRaw.toString("utf8").trim(), "base64")
+      : templateRaw;
     const workbook = XLSX.read(templateBuffer, {
       type: "buffer",
       cellStyles: true,
