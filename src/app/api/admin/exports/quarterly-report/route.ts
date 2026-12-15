@@ -85,9 +85,11 @@ export async function GET(req:NextRequest){
     items.set(item.student_id,item);
    }
    if(items.size!==effectiveRoster.size)return fail("ROSTER_MISMATCH","Le bulletin et les inscriptions actives divergent : "+info.label+".",409);
+   // Conserver tous les inscrits dans l'effectif du rapport, y compris les NC.
+   // Les NC gardent une moyenne nulle et ne participent donc pas au classement.
    const students:ReportClass["students"]=[];
-   for(const [id,{entry,meta}] of effectiveRoster){
-    students.push({average:officialQuarterlyAverage(items.get(id)),gender:reportGender(meta.gender),assigned:typeof meta.is_affecte==="boolean"?meta.is_affecte:null,age:reportAge(meta.birthdate,year),nationalityIvory:reportNationality(meta.nationality),repeater:typeof meta.is_repeater==="boolean"?meta.is_repeater:null,promotion:individualPromotion(entry.official_track_code,info.promotion)});
+   for(const [id,{entry,meta}] of roster){
+    students.push({average:forcedNcIds.has(id)?null:officialQuarterlyAverage(items.get(id)),gender:reportGender(meta.gender),assigned:typeof meta.is_affecte==="boolean"?meta.is_affecte:null,age:reportAge(meta.birthdate,year),nationalityIvory:reportNationality(meta.nationality),repeater:typeof meta.is_repeater==="boolean"?meta.is_repeater:null,promotion:individualPromotion(entry.official_track_code,info.promotion)});
    }
    data.push({...info,students});
   }
