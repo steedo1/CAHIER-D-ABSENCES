@@ -160,6 +160,28 @@ test("registry diagnostic and export agree on normalized genders and duplicate m
   assert.equal(report.unknown, 0); assert.equal(report.girls, 1); assert.equal(report.boys, 1);
   assert.equal(report.byCode.MATRICULE_DOUBLON, 2);
 });
+test("all-class T1 export retains first- and second-cycle enrollments when a matricule is absent", async () => {
+  const first = enrollment(classA, 1);
+  const second = enrollment(classB, 2);
+  const secondCycle = { ...classA, id: "72865d09-b6d5-4164-bc7a-ef288ee3c1e4",
+    label: "1EREA1_1", level: "première", official_track_code: "1erea1" };
+  const third = enrollment(secondCycle, 3);
+  third.students.matricule = null;
+  const f = fixture([first, second, third]);
+  f.tables.classes.push(secondCycle);
+  f.params.classId = "";
+
+  const prepared = await f.helpers.prepareDespsOfficialTermExport(f.params);
+  assert.equal(prepared.error, undefined);
+  assert.match(prepared.filenameBase, /toutes-classes/);
+  const response = await f.helpers.sendPreparedWorkbook(prepared, "xlsx");
+  assert.equal(response.status, 200, response.status === 200 ? "" : await response.clone().text());
+  const workbook = require("xlsx").read(Buffer.from(await response.arrayBuffer()), { type: "buffer" });
+  assert.ok(workbook.Sheets["Etab Rendement au général"]);
+  assert.ok(workbook.Sheets["Moy par discipline au général"]);
+  assert.equal(workbook.Sheets["Etab Rendement au général"].G24.v, 3);
+});
+
 test("missing matricules are warnings and do not block official registry validation or rewrite data", async () => {
   const row = enrollment(classA, 1); row.students.matricule = null;
   const f = fixture([row]);
