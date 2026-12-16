@@ -3529,6 +3529,9 @@ async function prepareDespsFirstCycleTerm1Export(params: {
   if (!resolvedPeriod || resolvedPeriod.requestedKind !== "period") {
     return { error: "INVALID_PERIOD_REF", status: 400 };
   }
+  if (!officialPeriodMatchesTerm(resolvedPeriod.bulletinPeriod, 1)) {
+    return { error: "INVALID_PERIOD_REF", status: 400 };
+  }
 
   const { classes, error: classError } = await loadClasses({
     supabase,
