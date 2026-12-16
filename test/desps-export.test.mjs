@@ -160,13 +160,39 @@ test("registry diagnostic and export agree on normalized genders and duplicate m
   assert.equal(report.unknown, 0); assert.equal(report.girls, 1); assert.equal(report.boys, 1);
   assert.equal(report.byCode.MATRICULE_DOUBLON, 2);
 });
-test("missing matricules are reported by name and block official export without rewriting data", async () => {
+test("all-class T1 export retains first- and second-cycle enrollments when a matricule is absent", async () => {
+  const first = enrollment(classA, 1);
+  const second = enrollment(classB, 2);
+  const secondCycle = { ...classA, id: "72865d09-b6d5-4164-bc7a-ef288ee3c1e4",
+    label: "1EREA1_1", level: "première", official_track_code: "1erea1" };
+  const third = enrollment(secondCycle, 3);
+  third.students.matricule = null;
+  const f = fixture([first, second, third]);
+  f.tables.classes.push(secondCycle);
+  f.params.classId = "";
+
+  const prepared = await f.helpers.prepareDespsOfficialTermExport(f.params);
+  assert.equal(prepared.error, undefined);
+  assert.match(prepared.filenameBase, /toutes-classes/);
+  const response = await f.helpers.sendPreparedWorkbook(prepared, "xlsx");
+  assert.equal(response.status, 200, response.status === 200 ? "" : await response.clone().text());
+  const workbook = require("xlsx").read(Buffer.from(await response.arrayBuffer()), { type: "buffer" });
+  assert.ok(workbook.Sheets["Etab Rendement au général"]);
+  assert.ok(workbook.Sheets["Moy par discipline au général"]);
+  assert.equal(workbook.Sheets["Etab Rendement au général"].G24.v, 3);
+});
+
+test("missing matricules are warnings and do not block official registry validation or rewrite data", async () => {
   const row = enrollment(classA, 1); row.students.matricule = null;
   const f = fixture([row]);
-  const response = await f.GET(f.req(`academic_year=${year}&class_id=${classA.id}&period_ref=period:${periods[0].id}&export_kind=desps_official_term&term=1`));
-  assert.equal(response.status, 422); assert.equal((await response.json()).error, "MISSING_MATRICULE");
+  const registry = await f.helpers.loadStudentMeta({ ...f.params, classes: [classA], activeFrom: "" });
+  assert.equal(f.helpers.validateOfficialStudentRegistry(registry), null);
   const report = await (await f.diagnostic.GET(f.req(`academic_year=${year}&class_id=${classA.id}`))).json();
-  assert.equal(report.byCode.MATRICULE_ABSENT, 1); assert.equal(report.issues[0].studentName, "1 Test");
+  assert.equal(report.byCode.MATRICULE_ABSENT, 1);
+  assert.equal(report.blockingCount, 0);
+  assert.equal(report.warningCount, 1);
+  assert.equal(report.issues[0].studentName, "1 Test");
+  assert.equal(report.issues[0].severity, "warning");
   assert.equal(row.students.matricule, null);
 });
 test("duplicate active enrollment is refused instead of silently collapsed", async () => {
