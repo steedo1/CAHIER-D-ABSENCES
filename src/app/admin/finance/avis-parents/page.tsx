@@ -522,7 +522,7 @@ export default async function FinanceParentNoticesPage({
 
   const params = searchParams ? await searchParams : undefined;
   const q = String(params?.q || "").trim();
-  const classIdFilter = String(params?.class_id || "").trim();
+  const requestedClassId = String(params?.class_id || "").trim();
   const requestedAcademicYear = String(params?.academic_year || "").trim();
 
   const institutionId = await getFinanceInstitutionIdForCurrentUser();
@@ -542,10 +542,6 @@ export default async function FinanceParentNoticesPage({
   );
   const { academicYears, selectedAcademicYearCode } = academicYearCtx;
 
-  const adminStudents = await getAdminStudentsServer(
-    selectedAcademicYearCode || undefined,
-  );
-
   let classesQuery = admin
     .from("classes")
     .select("id,label,level,academic_year")
@@ -563,9 +559,18 @@ export default async function FinanceParentNoticesPage({
 
   const classRows = (classes ?? []) as ClassRow[];
   const classMap = new Map(classRows.map((c) => [c.id, c]));
-  const classIds = classIdFilter
-    ? [classIdFilter]
-    : classRows.map((row) => row.id);
+  // Ne jamais charger les avis de tout l'établissement en une seule page :
+  // on cible une classe, par défaut la première classe disponible.
+  const selectedClassId = classRows.some((row) => row.id === requestedClassId)
+    ? requestedClassId
+    : classRows[0]?.id || "";
+  const adminStudents = selectedClassId
+    ? await getAdminStudentsServer(
+        selectedAcademicYearCode || undefined,
+        selectedClassId,
+      )
+    : [];
+  const classIds = selectedClassId ? [selectedClassId] : [];
 
   const balanceRows = classIds.length
     ? ((await fetchFinanceChargeBalancesByClasses({
@@ -884,9 +889,9 @@ export default async function FinanceParentNoticesPage({
             </div>
             <div className="mt-1 text-sm text-slate-200">
               Classe :{" "}
-              {classIdFilter
-                ? classMap.get(classIdFilter)?.label || "sélectionnée"
-                : "toutes"}
+              {selectedClassId
+                ? classMap.get(selectedClassId)?.label || "sélectionnée"
+                : "aucune classe"}
             </div>
           </div>
         </div>
@@ -897,7 +902,7 @@ export default async function FinanceParentNoticesPage({
           academicYears={academicYears}
           selectedAcademicYearCode={selectedAcademicYearCode}
           currentPath="/admin/finance/avis-parents"
-          hiddenParams={{ q, class_id: classIdFilter }}
+          hiddenParams={{ q, class_id: selectedClassId }}
         />
       </div>
 
@@ -924,10 +929,9 @@ export default async function FinanceParentNoticesPage({
 
           <select
             name="class_id"
-            defaultValue={classIdFilter}
+            defaultValue={selectedClassId}
             className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-800 outline-none"
           >
-            <option value="">Toutes les classes</option>
             {classRows.map((cls) => (
               <option key={cls.id} value={cls.id}>
                 {cls.label}

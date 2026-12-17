@@ -30,6 +30,7 @@ function buildOriginFromHeaders(h: Headers) {
 
 export async function getAdminStudentsServer(
   academicYear?: string | null,
+  classId?: string | null,
 ): Promise<AdminStudentRow[]> {
   const h = await headers();
   const c = await cookies();
@@ -38,7 +39,9 @@ export async function getAdminStudentsServer(
 
   const url = new URL(`${origin}/api/admin/students`);
   const year = String(academicYear || "").trim();
+  const targetClassId = String(classId || "").trim();
   if (year) url.searchParams.set("academic_year", year);
+  if (targetClassId) url.searchParams.set("class_id", targetClassId);
 
   const res = await fetch(url.toString(), {
     method: "GET",
