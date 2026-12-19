@@ -222,6 +222,7 @@ type BulletinItemBase = {
   qr_url?: string | null;
   qr_code?: string | null;
   qr_token?: string | null;
+  official_issued_at?: string | null;
 
   // ✅ QR PNG généré côté serveur (PRIORITAIRE pour l’affichage)
   qr_png?: string | null;
@@ -555,6 +556,17 @@ function formatNumberOrNCWithMarker(
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+// Date civile d'Abidjan, indépendante du fuseau du navigateur.
+function bulletinSignatureDay(issuedAt?: string | null): string {
+  const candidate = issuedAt ? new Date(issuedAt) : new Date();
+  const date = Number.isNaN(candidate.getTime()) ? new Date() : candidate;
+  const parts = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: "Africa/Abidjan", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(date);
+  const part = (type: string) => parts.find(p => p.type === type)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 function formatDateFR(iso: string | null | undefined): string {
@@ -1931,6 +1943,8 @@ function StudentBulletinCard({
   );
   const regionalDirection = formatBulletinRegionalDirection(institution?.institution_region);
   const headVisaLabel = getHeadVisaLabel(institution);
+  const signatureDate = directionSignatureDate && /^\d{4}-\d{2}-\d{2}$/.test(directionSignatureDate)
+    ? directionSignatureDate : bulletinSignatureDay(item.official_issued_at);
 
   return (
     <div
@@ -2489,9 +2503,7 @@ function StudentBulletinCard({
               </div>
             )}
             <div className="text-center text-[9px] leading-tight whitespace-nowrap">
-              Date de signature : {directionSignatureDate && /^\d{4}-\d{2}-\d{2}$/.test(directionSignatureDate)
-                ? directionSignatureDate.split("-").reverse().join("/")
-                : "____/____/________"}
+              Date de signature : {signatureDate.split("-").reverse().join("/")}
             </div>
           </div>
         </div>
@@ -2554,7 +2566,7 @@ export default function BulletinsPage() {
   const [dateTo, setDateTo] = useState<string>("");
 
   const [bulletinRaw, setBulletinRaw] = useState<BulletinResponse | null>(null);
-  // Date déclarée par le service des études, jamais déduite de l'impression.
+  // Une date choisie manuellement reste facultative ; sinon date automatique d’Abidjan.
   const directionDateKey = bulletinRaw?.class?.id && bulletinRaw.period?.from && bulletinRaw.period?.to
     ? `mon-cahier:bulletin-direction-date:${bulletinRaw.class.id}:${bulletinRaw.period.academic_year || bulletinRaw.class.academic_year || ""}:${bulletinRaw.period.from}:${bulletinRaw.period.to}`
     : "";
@@ -3894,8 +3906,8 @@ export default function BulletinsPage() {
         >
           <div className="preview-actions sticky top-2 z-10 mb-3 flex flex-wrap items-center justify-end gap-2">
             <label className="flex flex-wrap items-center gap-2 rounded-md bg-white px-3 py-1 text-sm text-slate-800">
-              Date de signature (facultative)
-              <input type="date" aria-label="Date de signature du directeur des études" className="rounded border border-slate-300 px-2 py-1" value={directionSignatureDate} onChange={(event) => changeDirectionSignatureDate(event.target.value)} />
+              Date de signature (modifiable)
+              <input type="date" aria-label="Date de signature du directeur des études" className="rounded border border-slate-300 px-2 py-1" value={directionSignatureDate || bulletinSignatureDay(bulletinRaw?.items?.[0]?.official_issued_at)} onChange={(event) => changeDirectionSignatureDate(event.target.value)} />
             </label>
             <Button
               variant="ghost"
