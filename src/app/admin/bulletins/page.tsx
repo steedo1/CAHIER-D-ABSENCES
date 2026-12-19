@@ -4610,7 +4610,7 @@ function BulletinsPageContent() {
           <div className="preview-actions sticky top-2 z-10 mb-3 flex flex-wrap items-center justify-end gap-2">
             <label className="flex flex-wrap items-center gap-2 rounded-md bg-white px-3 py-1 text-sm text-slate-800">
               Date de signature (modifiable)
-              <input type="date" aria-label="Date de signature du directeur des études" className="rounded border border-slate-300 px-2 py-1" value={directionSignatureDate || bulletinSignatureDay(bulletinRaw?.items?.[0]?.official_issued_at)} onChange={(event) => changeDirectionSignatureDate(event.target.value)} />
+              <input type="date" aria-label="Date de signature du directeur des études" className="rounded border border-slate-300 px-2 py-1" value={isDuplicateRequest && bulletinRaw?.items?.[0]?.official_issued_at ? bulletinSignatureDay(bulletinRaw.items[0].official_issued_at) : directionSignatureDate || bulletinSignatureDay(bulletinRaw?.items?.[0]?.official_issued_at)} disabled={Boolean(isDuplicateRequest && bulletinRaw?.items?.[0]?.official_issued_at)} onChange={(event) => changeDirectionSignatureDate(event.target.value)} />
             </label>
             <Button
               variant="ghost"
