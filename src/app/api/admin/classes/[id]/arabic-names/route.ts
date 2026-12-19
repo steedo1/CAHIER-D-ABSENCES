@@ -70,7 +70,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
 
   let linked;
   try {
-    linked = await loadLinkedClassEnrollments(service, auth.instId, cls, settings);
+    linked = await loadLinkedClassEnrollments(service, auth.instId, cls, settings, { tolerateStaleLinks: true });
   } catch {
     return answer({ error: "STUDENT_PROGRAM_LINK_STALE" }, 409);
   }

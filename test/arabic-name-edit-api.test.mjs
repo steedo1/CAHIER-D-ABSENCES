@@ -63,3 +63,16 @@ test("Arabic name corrections reject pupils outside the class and invalid spelli
     assert.equal(db.calls.some(call => call.op !== "read"), false);
   }
 });
+
+
+test("an obsolete pedagogical link cannot block correction of an active pupil or authorize the obsolete pupil", async () => {
+  const db = setup();
+  db.tables.institutions[0].settings_json.school_student_programs_v1.years["2026-2027"].classes[arabic].linkedStudentIds.push(outside);
+  const loader = createFixtureRouteLoader(db, db.legacyAdminId);
+  const response = await loader(routePath).PATCH(request([{ student_id: pupil, full_name_ar: "عائشة" }]), context());
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+  assert.equal(db.tables.students[0].full_name_ar, "عائشة");
+  const rejected = await loader(routePath).PATCH(request([{ student_id: outside, full_name_ar: "محمد" }]), context());
+  assert.equal(rejected.status, 403);
+  assert.equal(db.tables.students[1].full_name_ar, undefined);
+});

@@ -854,8 +854,9 @@ export default function ClassListPrintPage() {
   // Exemple : 40 élèves -> 20 au recto + 20 au verso.
   // Au-delà de 56 élèves, une feuille supplémentaire est préférable à des
   // lignes trop écrasées. Le secondaire garde sa pagination historique.
-  const primaryComfortableRows = 24;
-  const primaryMaximumRows = 28;
+  const isEpcArabicList = arabicList && data?.institution.code === "E020684";
+  const primaryComfortableRows = isEpcArabicList ? 18 : 24;
+  const primaryMaximumRows = isEpcArabicList ? 20 : 28;
   const primaryPageCount = Math.max(
     1,
     Math.ceil(printedStudents.length / primaryMaximumRows),
@@ -1123,13 +1124,13 @@ export default function ClassListPrintPage() {
   async function saveArabicNames() {
     if (!data?.can_edit_arabic_names || !arabicList || savingArabicNames) return;
     const updates = data.students.flatMap((student) => {
-      const name = String(arabicNameEdits[student.id] ?? "").trim();
+      const name = String(arabicNameEdits[student.id] ?? student.full_name_ar ?? "").trim();
       if (!isValidWrittenArabicName(name)) return [];
       if (name === String(student.full_name_ar || "").trim()) return [];
       return [{ student_id: student.id, full_name_ar: name || null }];
     });
     if (data.students.some((student) =>
-      !isValidWrittenArabicName(String(arabicNameEdits[student.id] ?? "").trim()))) {
+      !isValidWrittenArabicName(String(arabicNameEdits[student.id] ?? student.full_name_ar ?? "").trim()))) {
       setArabicNameMessage("Saisissez les noms en caractères arabes (140 caractères maximum), ou laissez vide.");
       return;
     }
@@ -1150,7 +1151,9 @@ export default function ClassListPrintPage() {
       await load();
       setArabicNameMessage(`${result.updated} nom(s) arabe(s) enregistré(s) dans le dossier unique des élèves.`);
     } catch (e) {
-      setArabicNameMessage(e instanceof Error ? e.message : "Erreur d'enregistrement.");
+      const message = e instanceof Error ? e.message : "Erreur d'enregistrement.";
+      setArabicNameMessage(message === "STUDENT_PROGRAM_LINK_STALE" || message === "student_outside_arabic_class"
+        ? "La liste a changé. Rechargez-la avant de réessayer." : message);
     } finally {
       setSavingArabicNames(false);
     }
@@ -2183,7 +2186,7 @@ export default function ClassListPrintPage() {
           <div className="max-h-[420px] overflow-auto">
             {students.map((student) => (
               <label key={student.id} className="flex flex-col gap-1 border-b py-2 sm:flex-row sm:items-center sm:justify-between">
-                <span className="text-sm">{formatTraditionalStudentName(student)}</span>
+                <span className="text-base font-medium">{formatTraditionalStudentName(student)}</span>
                 <input
                   aria-label={`Nom en arabe de ${formatTraditionalStudentName(student)}`}
                   dir="rtl"
@@ -2192,7 +2195,7 @@ export default function ClassListPrintPage() {
                   onChange={(e) => setArabicNameEdits((previous) => ({ ...previous, [student.id]: e.target.value }))}
                   maxLength={140}
                   placeholder="الاسم واللقب"
-                  className="arabic-student-input w-full rounded-lg border px-3 py-2 text-base sm:w-[350px]"
+                  className="arabic-student-input w-full rounded-lg border px-3 py-2 text-lg sm:w-[350px]"
                 />
               </label>
             ))}

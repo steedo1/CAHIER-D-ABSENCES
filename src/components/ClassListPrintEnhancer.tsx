@@ -54,6 +54,10 @@ function applyPrintMutations(sheet: HTMLElement, mode: PrintMode): PrintMutation
   if (context) context.font = "700 12px Arial, Helvetica, sans-serif";
   sheet.querySelectorAll<HTMLElement>("tbody .col-name").forEach((cell) => {
     state.names.push({ cell, text: cell.textContent || "", fontSize: cell.style.getPropertyValue("--class-list-name-font-size") });
+    if (sheet.closest(".epc-dimbokro-class-list.arabic-class-list")) {
+      // The EPC layout wraps full names instead of mutating or shrinking them.
+      return;
+    }
     if (cell.lang === "ar" && cell.textContent?.trim()) {
       // Crucial: do not replace a verified Arabic spelling with dataset.fullName
       // (the canonical French identity). Fit the actual Arabic glyphs instead.
