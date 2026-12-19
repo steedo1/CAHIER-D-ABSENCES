@@ -178,7 +178,10 @@ for (const route of bulletinRoutes) {
       assert.ok(visa, "direction visa present");
       assert.match(visa.textContent, /Date de signature\s*:\s*19\/12\/2026/);
       win.document.body.innerHTML = renderBulletin(route, props);
-      assert.match(win.document.querySelector(".head-visa-card").textContent, /Date de signature\s*:\s*____\/____\/________/);
+      const today = new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Abidjan", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      assert.ok(win.document.querySelector(".head-visa-card").textContent.includes(today), "automatic date without manual entry");
+      win.document.body.innerHTML = renderBulletin(route, { ...props, item: { ...props.item, official_issued_at: "2026-12-04T23:30:00Z" } });
+      assert.match(win.document.querySelector(".head-visa-card").textContent, /Date de signature\s*:\s*04\/12\/2026/);
     } finally { win.close(); }
   });
 }
