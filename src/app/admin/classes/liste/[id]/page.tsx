@@ -855,8 +855,8 @@ export default function ClassListPrintPage() {
   // Au-delà de 56 élèves, une feuille supplémentaire est préférable à des
   // lignes trop écrasées. Le secondaire garde sa pagination historique.
   const isEpcArabicList = arabicList && data?.institution.code === "E020684";
-  const primaryComfortableRows = isEpcArabicList ? 18 : 24;
-  const primaryMaximumRows = isEpcArabicList ? 20 : 28;
+  const primaryComfortableRows = isEpcArabicList ? 16 : 24;
+  const primaryMaximumRows = isEpcArabicList ? 18 : 28;
   const primaryPageCount = Math.max(
     1,
     Math.ceil(printedStudents.length / primaryMaximumRows),
@@ -864,6 +864,7 @@ export default function ClassListPrintPage() {
   );
   const studentsPerSheet = primaryList
     ? Math.max(1, Math.ceil(printedStudents.length / primaryPageCount))
+    : isEpcArabicList ? 28
     : customized ? Math.max(1, Math.ceil(printedStudents.length / Math.max(1, Math.ceil(printedStudents.length / customPageCapacity))))
     : printedStudents.length > 45 && printedStudents.length <= 90
       ? Math.ceil(printedStudents.length / 2)
