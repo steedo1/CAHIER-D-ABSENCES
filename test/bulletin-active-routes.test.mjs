@@ -167,3 +167,18 @@ for (const route of bulletinRoutes) {
     assert.deepEqual(result.items.map(i => i.rank), [1, 1, 3, null]);
   });
 }
+
+for (const route of bulletinRoutes) {
+  test(`${route}: date de signature visible dans le visa de direction`, () => {
+    const props = bulletinProps();
+    const win = new Window();
+    try {
+      win.document.body.innerHTML = renderBulletin(route, { ...props, directionSignatureDate: "2026-12-19" });
+      const visa = win.document.querySelector(".head-visa-card");
+      assert.ok(visa, "direction visa present");
+      assert.match(visa.textContent, /Date de signature\s*:\s*19\/12\/2026/);
+      win.document.body.innerHTML = renderBulletin(route, props);
+      assert.match(win.document.querySelector(".head-visa-card").textContent, /Date de signature\s*:\s*____\/____\/________/);
+    } finally { win.close(); }
+  });
+}

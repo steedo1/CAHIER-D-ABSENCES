@@ -1383,6 +1383,7 @@ type StudentBulletinCardProps = {
   conductTotalMax?: number;
   signaturesEnabled?: boolean | null;
   directionStampPng?: string | null;
+  directionSignatureDate?: string;
 
   // ✅ pour calculer le "fit-to-page" malgré le zoom d’aperçu
   previewZoomForMeasure: number;
@@ -1410,6 +1411,7 @@ function StudentBulletinCard({
   conductTotalMax,
   signaturesEnabled,
   directionStampPng,
+  directionSignatureDate,
   previewZoomForMeasure,
   disableLocalQr = false,
 }: StudentBulletinCardProps) {
@@ -1517,6 +1519,7 @@ function StudentBulletinCard({
   }, [
     previewZoomForMeasure,
     signaturesActive,
+    directionSignatureDate,
     subjects.length,
     subjectComponents.length,
     subjectGroups.length,
@@ -2754,6 +2757,11 @@ function StudentBulletinCard({
                 {institution.institution_head_name}
               </div>
             )}
+            <div className="text-center text-[9px] leading-tight whitespace-nowrap">
+              Date de signature : {directionSignatureDate && /^\d{4}-\d{2}-\d{2}$/.test(directionSignatureDate)
+                ? directionSignatureDate.split("-").reverse().join("/")
+                : "____/____/________"}
+            </div>
           </div>
         </div>
       </div>
@@ -2877,6 +2885,26 @@ function BulletinsPageContent() {
   const [dateTo, setDateTo] = useState<string>("");
 
   const [bulletinRaw, setBulletinRaw] = useState<BulletinResponse | null>(null);
+  // Date déclarée par le service des études, jamais déduite de l'impression.
+  const directionDateKey = bulletinRaw?.class?.id && bulletinRaw.period?.from && bulletinRaw.period?.to
+    ? `mon-cahier:bulletin-direction-date:${bulletinRaw.class.id}:${bulletinRaw.period.academic_year || bulletinRaw.class.academic_year || ""}:${bulletinRaw.period.from}:${bulletinRaw.period.to}`
+    : "";
+  const [directionDate, setDirectionDate] = useState({ key: "", value: "" });
+  const directionSignatureDate = directionDate.key === directionDateKey ? directionDate.value : "";
+  useEffect(() => {
+    if (!directionDateKey) return;
+    let value = "";
+    try { value = localStorage.getItem(directionDateKey) || ""; } catch { /* stockage indisponible */ }
+    setDirectionDate({ key: directionDateKey, value });
+  }, [directionDateKey]);
+  const changeDirectionSignatureDate = (value: string) => {
+    if (!directionDateKey) return;
+    setDirectionDate({ key: directionDateKey, value });
+    try {
+      if (value) localStorage.setItem(directionDateKey, value);
+      else localStorage.removeItem(directionDateKey);
+    } catch { /* la date reste utilisable pour cette impression */ }
+  };
   const [bulletinLoading, setBulletinLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -4473,6 +4501,10 @@ function BulletinsPageContent() {
           <div className="preview-overlay bulletin-print-portal fixed inset-0 z-[60] overflow-y-auto bg-slate-200 p-2 md:p-6"
             style={{ ["--preview-zoom" as any]: previewZoom }}>
             <div className="preview-actions sticky top-2 z-10 mb-3 flex flex-wrap items-center justify-end gap-2 print:hidden">
+            <label className="flex flex-wrap items-center gap-2 rounded-md bg-white px-3 py-1 text-sm text-slate-800">
+              Date de signature (facultative)
+              <input type="date" aria-label="Date de signature du directeur des études" className="rounded border border-slate-300 px-2 py-1" value={directionSignatureDate} onChange={(event) => changeDirectionSignatureDate(event.target.value)} />
+            </label>
               <Button type="button" variant="ghost" onClick={() => setPreviewOpen(false)}>
                 <X className="h-4 w-4" /> Changer de classe ou de période
               </Button>
@@ -4528,6 +4560,7 @@ function BulletinsPageContent() {
                     : null}
                   signaturesEnabled={false}
                   directionStampPng={pickBulletinDirectionStamp(directionStamps, selectedSecondaryTrack, specializedBulletins?.school?.isFrancoArabic !== false)}
+                  directionSignatureDate={directionSignatureDate}
                   disableLocalQr previewZoomForMeasure={previewZoom}
                 />
               ))}
@@ -4561,7 +4594,11 @@ function BulletinsPageContent() {
           className="preview-overlay bulletin-print-portal fixed inset-0 z-[60] overflow-y-auto bg-slate-200 p-2 md:p-6"
           style={{ ["--preview-zoom" as any]: previewZoom }}
         >
-          <div className="preview-actions sticky top-2 z-10 mb-3 flex justify-end gap-2">
+          <div className="preview-actions sticky top-2 z-10 mb-3 flex flex-wrap items-center justify-end gap-2">
+            <label className="flex flex-wrap items-center gap-2 rounded-md bg-white px-3 py-1 text-sm text-slate-800">
+              Date de signature (facultative)
+              <input type="date" aria-label="Date de signature du directeur des études" className="rounded border border-slate-300 px-2 py-1" value={directionSignatureDate} onChange={(event) => changeDirectionSignatureDate(event.target.value)} />
+            </label>
             <Button
               variant="ghost"
               type="button"
@@ -4614,6 +4651,7 @@ function BulletinsPageContent() {
                 conductTotalMax={conductTotalMax}
                 signaturesEnabled={signaturesEnabled}
                 directionStampPng={directionStamps.general || null}
+                directionSignatureDate={directionSignatureDate}
                 previewZoomForMeasure={previewZoom}
               />
             ))}
