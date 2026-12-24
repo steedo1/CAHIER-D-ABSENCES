@@ -1,3 +1,4 @@
+import { primaryArabicDisplayOverride, readPrimaryArabicLabelOverrides } from "@/lib/primary-arabic-bulletin-labels";
 import { componentStorageLevel, selectProgramComponents, type SubjectComponent } from "@/lib/school-subject-components";
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -400,6 +401,7 @@ export async function loadSpecializedBulletin(input: {
         tally.total += subject.average; tally.count += 1; subjectTotals.set(key, tally);
       }
     }
+    const primaryArabicLabels = readPrimaryArabicLabelOverrides(input.settingsJson);
     const documents: SpecializedBulletinPayload["documents"] = results.filter(row => cycle !== "primary" || row.drafts.length > 0).map(({ student, drafts }) => {
       const document: BulletinDocument = {
         school: { name: input.institutionName || "", code: input.institutionCode, isFrancoArabic: isBilingualSchool(school),
@@ -435,6 +437,7 @@ export async function loadSpecializedBulletin(input: {
           .filter(subject => showCurriculum || cycle !== "primary" || (typeof subject.average === "number" && Number.isFinite(subject.average)))
           .map(subject => ({ id: subject.subjectId,
             name: subjectNames.get(subject.subjectId) || subject.subjectId,
+            arabicName: primaryArabicDisplayOverride(primaryArabicLabels, subject.subjectId, cycle, draft.track),
             teacherName: showCurriculum ? subjectTeacher(subject.subjectId) : undefined,
             coefficient: subject.coefficient, average: subject.average,
             classAverage: (() => { const tally = subjectTotals.get(`${draft.track}:${subject.subjectId}`);
@@ -461,6 +464,7 @@ export async function loadSpecializedBulletin(input: {
           (annualAverage >= (draft.maximumScore || 10) / 2 ? "ADMIS" : "AVIS DU CONSEIL DES MAÎTRES REQUIS");
         const program: BulletinProgram = { track: draft.track, cycle: SCHOOL_CYCLE_OPTIONS.find(option => option.id === cycle)?.label || cycle, level, className: schoolClass.label || level,
           ciPrimaryFrench: isCiPrimaryFrench,
+          primaryArabicAppreciations: input.institutionCode === "E020684" && cycle === "primary" && draft.track === "arabic" && primaryEvent?.kind !== "internal",
           primarySubjectScores: !!primaryEvent || isCiPrimaryFrench || (cycle === "primary" && draft.track === "arabic" && primaryDenominators !== undefined),
           showPrimarySubjectDenominator: input.institutionCode === "E020684" && cycle === "primary" &&
             draft.track === "arabic" && ["CP1", "CP2", "CM1", "CM2"].includes(level),

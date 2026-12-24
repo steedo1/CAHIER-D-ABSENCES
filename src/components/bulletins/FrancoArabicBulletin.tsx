@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { ciPrimaryFrenchAppreciation } from "@/lib/primary-french-reference-ci";
 import styles from "./FrancoArabicBulletin.module.css";
-import { primaryArabicSubjectLabel } from "@/lib/primary-arabic-bulletin-labels";
+import { primaryArabicSubjectLabel, primaryArabicAppreciation } from "@/lib/primary-arabic-bulletin-labels";
 import { selectPrintablePrograms } from "@/lib/franco-arabic-print-layout";
 import { SCHOOL_TEACHING_DIRECTOR_TITLE } from "@/lib/school-teaching-signatories";
 
@@ -71,6 +71,7 @@ export type BulletinProgram = {
   /** Internal level assessments may be printed with blank, unpublished marks. */
   isInternalEvaluation?: boolean;
   primarySubjectScores?: boolean;
+  primaryArabicAppreciations?: boolean;
   /** EPC Dimbokro: show /10 on every primary subject row, even without a mark. */
   showPrimarySubjectDenominator?: boolean;
   /** EPC Dimbokro CM1/CM2: render existing Arabic custom labels with explicit RTL shaping. */
@@ -258,7 +259,9 @@ function CourseTable({ program, compact }: { program: BulletinProgram; compact: 
     <tbody>
       {program.subjects.map(row => <Fragment key={row.id}><tr>
         <td className={styles.subjectCell}>
-          {program.track === "arabic" && (row.arabicName || primaryArabicSubjectLabel(row.name))
+          {program.track === "arabic" && row.arabicName && /[\u0600-\u06FF]/.test(row.name)
+            ? <bdi lang="ar" dir="rtl" className={styles.arabicText}>{row.arabicName}</bdi>
+            : program.track === "arabic" && (row.arabicName || primaryArabicSubjectLabel(row.name))
             ? <ArabicFrench arabic={row.arabicName || primaryArabicSubjectLabel(row.name)!} french={row.name} />
             : program.track === "arabic" && program.formatNativeArabicSubjectNames && /[\u0600-\u06FF]/.test(row.name)
               ? <bdi lang="ar" dir="rtl" className={styles.arabicText}>{row.name}</bdi>
@@ -279,7 +282,7 @@ function CourseTable({ program, compact }: { program: BulletinProgram; compact: 
             : `${number(row.average)}/${subjectDenominator(row)}`)
           : number(row.average)}</td>
         {!compact && <td>{program.isInternalEvaluation && row.classAverage == null ? "" : number(row.classAverage)}</td>}
-        {!compact && <td className={styles.observation}>{row.observation || (program.ciPrimaryFrench ? ciPrimaryFrenchAppreciation(row.average, row.denominator || program.denominator) : null) || (program.isInternalEvaluation ? "" : "—")}</td>}
+        {!compact && <td className={styles.observation}>{row.observation || (program.primaryArabicAppreciations ? primaryArabicAppreciation(row.average, subjectDenominator(row)) : program.ciPrimaryFrench ? ciPrimaryFrenchAppreciation(row.average, row.denominator || program.denominator) : null) || (program.isInternalEvaluation ? "" : "—")}</td>}
       </tr>
       {secondary && (row.components || []).map(component => (
           <tr key={`component-${row.id}-${component.id}`} className={styles.subjectComponentRow}>
@@ -393,7 +396,7 @@ function Panel({ program, compact, ordinary }: { program: BulletinProgram; compa
     </div>}
     <div className={styles.appreciation}>
       <span>{label("التقدير العام", "Appréciation générale")}</span>
-      <p>{program.appreciation || (program.ciPrimaryFrench ? ciPrimaryFrenchAppreciation(program.generalAverage, program.denominator) : null) || (program.isInternalEvaluation ? "" : "—")}</p>
+      <p>{program.appreciation || (program.primaryArabicAppreciations ? primaryArabicAppreciation(program.generalAverage, program.denominator) : program.ciPrimaryFrench ? ciPrimaryFrenchAppreciation(program.generalAverage, program.denominator) : null) || (program.isInternalEvaluation ? "" : "—")}</p>
     </div>
   </section>;
 }

@@ -43,3 +43,46 @@ export function primaryArabicSubjectLabel(name: string): string | null {
 }
 
 export const EPC_PRIMARY_ARABIC_SUBJECT_COUNT = Object.keys(SUBJECT_ARABIC).length;
+
+// Institution-local presentation overrides. No grades or catalog names are changed.
+export const PRIMARY_ARABIC_LABEL_SETTINGS_KEY = "primary_arabic_bulletin_labels_v1";
+const SUBJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function labelRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+export function validatePrimaryArabicLabelOverrides(value: unknown): Record<string, string> | null {
+  const rows = labelRecord(value);
+  if (!rows || Object.keys(rows).length > 250) return null;
+  const labels: Record<string, string> = {};
+  for (const [id, raw] of Object.entries(rows)) {
+    if (!SUBJECT_ID.test(id) || typeof raw !== "string") return null;
+    const label = raw.trim().normalize("NFC");
+    if (!label) continue;
+    if (label.length > 120 || !/\p{Script=Arabic}/u.test(label)
+      || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(label)) return null;
+    labels[id] = label;
+  }
+  return labels;
+}
+export function readPrimaryArabicLabelOverrides(settings: unknown): Record<string, string> {
+  return validatePrimaryArabicLabelOverrides(labelRecord(settings)?.[PRIMARY_ARABIC_LABEL_SETTINGS_KEY]) ?? {};
+}
+export function primaryArabicDisplayOverride(labels: Record<string, string>, id: string, cycle: string, track: string): string | undefined {
+  return cycle === "primary" && track === "arabic" ? labels[id] : undefined;
+}
+
+// EPC follows the validated French primary grading thresholds, translated for its Arabic track.
+import { ciPrimaryFrenchAppreciation } from "./primary-french-reference-ci";
+const ARABIC_APPRECIATIONS: Record<string, string> = {
+  "Très bien": "جيد جدًا",
+  "Bien": "جيد",
+  "Assez bien": "حسن",
+  "Passable": "مقبول",
+  "Médiocre": "ضعيف",
+  "Mal": "سيئ",
+  "Travail très mal": "ضعيف جدًا",
+};
+export function primaryArabicAppreciation(score: number | null | undefined, denominator: number): string | null {
+  const french = ciPrimaryFrenchAppreciation(score, denominator);
+  return french ? ARABIC_APPRECIATIONS[french] ?? null : null;
+}

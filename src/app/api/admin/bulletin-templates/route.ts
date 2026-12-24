@@ -1,3 +1,4 @@
+import { PRIMARY_ARABIC_LABEL_SETTINGS_KEY, readPrimaryArabicLabelOverrides, validatePrimaryArabicLabelOverrides } from "@/lib/primary-arabic-bulletin-labels";
 import { isTrustedAppOrigin } from "@/lib/request-origin";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
@@ -82,6 +83,7 @@ export async function GET() {
     reporting: readFrancoArabicReportsForEditing(institution.settings_json),
     revision: schoolSettingsRevision(institution.settings_json),
     subjects,
+    primaryArabicLabels: readPrimaryArabicLabelOverrides(institution.settings_json),
   });
 }
 
@@ -224,13 +226,30 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
+  // Validate optional display names alongside the same revision-checked write.
+  // Existing caller payloads omit this field and preserve all existing overrides.
+  const rawLabels = (body as Record<string, unknown>).primaryArabicLabels;
+  let labels: Record<string, string> | undefined;
+  if (rawLabels !== undefined) {
+    const checked = validatePrimaryArabicLabelOverrides(rawLabels);
+    if (!checked || !current.enabledCycles.includes("primary") ||
+        !current.teachingTracksByCycle.primary?.includes("arabic")) {
+      return json({ error: "invalid_primary_arabic_labels" }, 400);
+    }
+    // The primary classification was already checked against active school subjects above.
+    if (Object.keys(checked).some(id => !mapping.primary?.[id]?.includes("arabic"))) {
+      return json({ error: "arabic_label_outside_primary_program" }, 403);
+    }
+    labels = checked;
+  }
+
   // Maintain stable cycle provision, class assignments and unrelated settings.
   const rawCycles = asSettingsJson(stored[SCHOOL_CYCLES_SETTINGS_KEY]);
   const savedMapping = asSettingsJson(rawCycles.subjectTracksByCycle);
   const updated = { ...rawCycles, ...current, subjectTracksByCycle: { ...savedMapping, ...mapping } };
-  const next = { ...stored, [SCHOOL_CYCLES_SETTINGS_KEY]: updated };
+  const next = { ...stored, [SCHOOL_CYCLES_SETTINGS_KEY]: updated, ...(labels !== undefined ? { [PRIMARY_ARABIC_LABEL_SETTINGS_KEY]: labels } : {}) };
   const write = await writeSchoolSettings(auth.service, auth.institutionId, school.settings_json, next);
   if ("error" in write) return json({ error: write.error }, write.status);
 
-  return json({ ok: true, configuration: parseSchoolCyclesSettings(next), revision: write.revision });
+  return json({ ok: true, configuration: parseSchoolCyclesSettings(next), revision: write.revision, primaryArabicLabels: readPrimaryArabicLabelOverrides(next) });
 }
