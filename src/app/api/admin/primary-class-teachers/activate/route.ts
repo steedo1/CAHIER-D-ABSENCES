@@ -164,10 +164,23 @@ export async function POST(req: NextRequest) {
 
   if (oldError) return NextResponse.json({ error: "Lecture des affectations impossible." }, { status: 500 });
 
-  // Un maître remplacé peut avoir été désaffecté avant l'activation du nouveau.
-  // Dans ce cas, reprendre les sous-matières archivées de la même classe,
-  // sans réactiver l'ancien enseignant ni toucher à ses évaluations.
+  // Si le titulaire n'est pas lié, privilégier les matières encore affectées
+  // à cette classe. Les anciennes matières ne doivent pas réapparaître
+  // simplement parce que le maître n'a pas encore de compte personnel.
   let subjectSource = (oldAssignments || []) as Array<{ subject_id: string }>;
+  if (!subjectSource.length) {
+    const { data: currentAssignments, error: currentError } = await service.from("class_teachers")
+      .select("subject_id")
+      .eq("institution_id", institutionId)
+      .eq("class_id", classId)
+      .is("end_date", null);
+    if (currentError) {
+      return NextResponse.json({ error: "Lecture des sous-matières actives impossible." }, { status: 500 });
+    }
+    subjectSource = (currentAssignments || []) as Array<{ subject_id: string }>;
+  }
+  // Récupérer des matières archivées seulement si aucune affectation
+  // active n'existe, sans changer les anciennes notes ni les bulletins.
   if (!subjectSource.length) {
     const { data: historical, error: historicalError } = await service.from("class_teachers")
       .select("subject_id")
@@ -188,10 +201,23 @@ export async function POST(req: NextRequest) {
       error: "Aucune sous-matière interne disponible pour cette classe. Configurez le programme avant l'activation.",
     }, { status: 409 });
   }
+  // L'activation d'un compte existant doit conserver ses affectations actives
+  // (et leurs dates) : une nouvelle date de début créerait un doublon.
+  const { data: existingAssignments, error: existingAssignmentsError } = await service.from("class_teachers")
+    .select("subject_id")
+    .eq("institution_id", institutionId)
+    .eq("class_id", classId)
+    .eq("teacher_id", uid)
+    .is("end_date", null);
+  if (existingAssignmentsError) {
+    return NextResponse.json({ error: "Lecture des affectations du nouveau maître impossible." }, { status: 500 });
+  }
+  const existingSubjectIds = new Set((existingAssignments || []).map((row) => String(row.subject_id)));
+  const missingSubjectIds = subjectIds.filter((id) => !existingSubjectIds.has(id));
   const startDate = new Date().toISOString().slice(0, 10);
-  if (subjectIds.length) {
+  if (missingSubjectIds.length) {
     const { error: createLinksError } = await service.from("class_teachers")
-      .upsert(subjectIds.map((subjectId) => ({
+      .upsert(missingSubjectIds.map((subjectId) => ({
         institution_id: institutionId,
         class_id: classId,
         subject_id: subjectId,
