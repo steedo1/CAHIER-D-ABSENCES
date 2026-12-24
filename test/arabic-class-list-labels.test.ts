@@ -59,3 +59,47 @@ test("Arabic sorting ignores vowel marks and keeps French fallback deterministic
     ["a", "b", "missingA", "missingZ"],
   );
 });
+
+import { formatClassDeviceGradeRoster } from "../src/lib/grades/class-device-roster";
+import { readFileSync } from "node:fs";
+
+test("Arabic grade entry follows the exact printed order, with French fallback and unchanged grade IDs", () => {
+  const enrollments = [
+    { student_id: "m", students: { last_name: "ALPHA", first_name: "M", full_name_ar: "محمد تراوري", matricule: "M" } },
+    { student_id: "missing", students: { last_name: "BETA", first_name: "M", full_name_ar: null, matricule: "B" } },
+    { student_id: "f", students: { last_name: "CHARLIE", first_name: "F", full_name_ar: "فاطمة كوني", matricule: "F" } },
+    { student_id: "a", students: { last_name: "ZULU", first_name: "A", full_name_ar: "أحمد كوني", matricule: "A" } },
+    { student_id: "b", students: { last_name: "DELTA", first_name: "B", full_name_ar: "بشير علي", matricule: "D" } },
+    { student_id: "fallback", students: { full_name: "YAO", full_name_ar: "", matricule: null } },
+  ];
+  const printed = enrollments.map(row => ({ id: row.student_id, ...row.students }))
+    .sort(compareArabicClassListStudents).map(row => row.id);
+  const rows = formatClassDeviceGradeRoster(enrollments, true);
+  assert.deepEqual(rows.map(row => row.id), printed);
+  assert.deepEqual(rows.map(row => row.full_name), ["أحمد كوني", "بشير علي", "فاطمة كوني", "محمد تراوري", "BETA M", "YAO"]);
+  const marks = { m: 8, missing: 1, f: 9, a: 7, b: 6, fallback: 5 };
+  assert.deepEqual(rows.map(row => marks[row.id as keyof typeof marks]), [7, 6, 9, 8, 1, 5]);
+  assert.equal(rows[0].matricule, "A");
+  assert.equal(enrollments[0].students.full_name_ar, "محمد تراوري");
+});
+
+test("French grade entry keeps its previous display and order even if Arabic spellings exist", () => {
+  const rows = formatClassDeviceGradeRoster([
+    { student_id: "z", students: { last_name: "ZULU", first_name: "A", full_name_ar: "أحمد", matricule: "z" } },
+    { student_id: "a", students: { last_name: "ALPHA", first_name: "Z", full_name_ar: "محمد", matricule: "a" } },
+  ], false);
+  assert.deepEqual(rows, [
+    { id: "a", full_name: "ALPHA Z", matricule: "a" },
+    { id: "z", full_name: "ZULU A", matricule: "z" },
+  ]);
+});
+
+test("grade roster selects Arabic names after the existing authorization and uses the printed-class track policy", () => {
+  const route = readFileSync(new URL("../src/app/api/grades/roster/route.ts", import.meta.url), "utf8");
+  assert.match(route, /if \(!allowed\)/);
+  assert.match(route, /full_name, full_name_ar, matricule/);
+  assert.match(route, /configuredTracks\.length === 1 && configuredTracks\[0\] === "arabic"/);
+  assert.match(route, /formatClassDeviceGradeRoster\(/);
+  assert.ok(route.indexOf("if (!allowed)") < route.indexOf("full_name, full_name_ar, matricule"));
+  assert.match(route, /linked\.filter\(row => !ids\.has\(row\.student_id\)\)/);
+});

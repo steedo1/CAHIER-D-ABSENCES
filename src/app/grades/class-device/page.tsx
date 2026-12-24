@@ -3119,7 +3119,7 @@ export default function ClassDeviceNotesPage() {
                           {st.matricule ?? ""}
                         </td>
                         <td className="px-3 py-2 w-64 sticky left-[13rem] z-10 bg-white">
-                          {st.full_name}
+                          <bdi dir="auto">{st.full_name}</bdi>
                         </td>
 
                         {displayedEvaluations.map((ev) => {
@@ -3220,7 +3220,7 @@ export default function ClassDeviceNotesPage() {
                         </div>
                       </div>
                       <div className="mt-1 text-sm font-medium text-slate-900">
-                        {st.full_name}
+                        <bdi dir="auto">{st.full_name}</bdi>
                       </div>
                       <div className="mt-2">
                         <Input
@@ -3342,7 +3342,7 @@ export default function ClassDeviceNotesPage() {
                           {row.student.matricule ?? ""}
                         </td>
                         <td className="px-3 py-2 w-64 sticky left-[13rem] z-10 bg-white">
-                          {row.student.full_name}
+                          <bdi dir="auto">{row.student.full_name}</bdi>
                         </td>
 
                         {/* Valeurs moyennes par sous-rubrique */}
@@ -3431,7 +3431,7 @@ export default function ClassDeviceNotesPage() {
                         </div>
                       </div>
                       <div className="mt-1 text-sm font-medium text-slate-900">
-                        {row.student.full_name}
+                        <bdi dir="auto">{row.student.full_name}</bdi>
                       </div>
                       <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-700">
                         <div>

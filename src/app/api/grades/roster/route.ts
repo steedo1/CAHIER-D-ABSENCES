@@ -4,6 +4,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
 import { getSupabaseServiceClient } from "@/lib/supabaseAdmin";
 import { classDeviceMayAccessClass } from "@/lib/class-device-identity";
+import { readStudentProgramSettings } from "@/lib/school-student-programs";
+import { formatClassDeviceGradeRoster } from "@/lib/grades/class-device-roster";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -130,7 +132,7 @@ export async function GET(req: NextRequest) {
     const { data: enrolls, error: enrErr } = await srv
       .from("class_enrollments")
       .select(
-        "student_id, students:student_id(id, first_name, last_name, matricule)"
+        "student_id, students:student_id(id, first_name, last_name, full_name, full_name_ar, matricule)"
       )
       .eq("class_id", classId)
       .eq("institution_id", profile.institution_id)
@@ -148,25 +150,14 @@ export async function GET(req: NextRequest) {
     try { linked = await loadLinkedClassEnrollments(srv, profile.institution_id, cls, institution?.settings_json, { tolerateStaleLinks: true }); }
     catch { return NextResponse.json({ error: "STUDENT_PROGRAM_LINK_STALE" }, { status: 409 }); }
     const ids = new Set((enrolls || []).map((row: any) => row.student_id));
-    const items: RosterItem[] = [...(enrolls || []), ...linked.filter(row => !ids.has(row.student_id))]
-      .map((row: any) => {
-        const st = row.students || {};
-        const last = (st.last_name as string | null) ?? "";
-        const first = (st.first_name as string | null) ?? "";
-
-        const fullName =
-          [last, first].filter((x) => !!x && x.trim().length > 0).join(" ").trim() || "—";
-
-        const matricule = (st.matricule as string | null) ?? null;
-
-        return {
-          id: row.student_id as string,
-          full_name: fullName,
-          matricule,
-        };
-      })
-      // Tri alphabétique par nom pour un affichage propre
-      .sort((a, b) => a.full_name.localeCompare(b.full_name, "fr"));
+    // Match the Direction's printed Arabic class roster, including linked pupils.
+    const configuredTracks = readStudentProgramSettings(institution?.settings_json)
+      .years[String(cls.academic_year || "")]?.classes[classId]?.tracks || [];
+    const isArabicClass = configuredTracks.length === 1 && configuredTracks[0] === "arabic";
+    const items: RosterItem[] = formatClassDeviceGradeRoster(
+      [...(enrolls || []), ...linked.filter(row => !ids.has(row.student_id))] as any[],
+      isArabicClass,
+    );
 
     return NextResponse.json({ items });
   } catch (e: any) {
