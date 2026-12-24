@@ -43,6 +43,9 @@ function fixture(code = "E020684", override = undefined) {
   }));
   db.tables.grade_evaluations.forEach(ev => { ev.teacher_id = teacherId; ev.academic_year = year; });
   db.tables.v_grade_scores_official_for_reports = structuredClone(db.tables.grade_published_scores);
+  // Read-only optional sources already exist as empty tables in the fixture.
+  db.tables.teacher_timetables = [];
+  db.tables.grade_flat_marks = [];
   return db;
 }
 test("EPC scope: override, fallback, native Arabic, French, secondary, other school and ambiguity", () => {
