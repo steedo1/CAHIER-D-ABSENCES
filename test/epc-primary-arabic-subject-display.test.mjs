@@ -101,3 +101,24 @@ for (const [code, override, expected] of [["E020684", undefined, "القراءة
     assert.equal(db.calls.some(call => call.op !== "read"), false);
   });
 }
+
+test("real class-device menu uses translated names without changing caller scope", async () => {
+  const db = fixture();
+  const device = "99999999-9999-4999-8999-999999999999";
+  db.users.set(device, { user: db.user(device, "class-device@example.invalid") });
+  db.tables.profiles.push({ id: device, institution_id: db.legacyId });
+  db.tables.user_roles.push({ profile_id: device, institution_id: db.legacyId, role: "class_device" });
+  db.tables.classes.find(row => row.id === cp).class_device_auth_user_id = device;
+  const before = structuredClone(db.tables);
+  const result = await createFixtureRouteLoader(db, device)("src/app/api/grades/classes/route.ts").GET(req("/api/grades/classes"));
+  assert.equal(result.status, 200, JSON.stringify(await result.clone().json()));
+  const body = await result.json();
+  assert.equal(body.mode, "class_device");
+  assert.equal(body.items.length, 1);
+  assert.equal(body.items[0].class_id, cp);
+  assert.equal(body.items[0].subject_id, ar);
+  assert.equal(body.items[0].subject_name, "القراءة");
+  assert.equal(body.items[0].configured_scale, 20);
+  assert.deepEqual(db.tables, before);
+  assert.equal(db.calls.some(call => call.op !== "read"), false);
+});
