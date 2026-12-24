@@ -193,7 +193,7 @@ export async function PATCH(req: NextRequest) {
   }
   const mapping: SchoolCyclesSettings["subjectTracksByCycle"] = {};
   const referenced = new Set<string>();
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   for (const cycle of current.enabledCycles) {
     const perCycle = supplied[cycle] ?? current.subjectTracksByCycle[cycle] ?? {};
     if (!perCycle || typeof perCycle !== "object" || Array.isArray(perCycle)) {

@@ -62,6 +62,9 @@ test("invalid subjects and labels fail closed; super admin has no school editing
     const res = await api.PATCH(req({ revision: before.revision, subjectTracksByCycle: before.configuration.subjectTracksByCycle, primaryArabicLabels: labels }));
     assert.equal(res.status, status);
   }
+  const invalidId = "44444444-4444-8444-444444444444";
+  const malformed = await api.PATCH(req({ revision: before.revision, subjectTracksByCycle: { primary: { [invalidId]: ["arabic"] } }, primaryArabicLabels: {} }));
+  assert.equal(malformed.status, 400);
   assert.equal((await createFixtureRouteLoader(db, db.superId)(route).PATCH(req({}))).status, 403);
   assert.equal(db.calls.some(c => c.op !== "read"), false);
 });
