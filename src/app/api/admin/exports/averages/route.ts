@@ -1649,9 +1649,12 @@ function validateOfficialStudentRegistry(registry: Map<string, StudentMetaRow>):
         ![student.first_name, student.last_name].some((value) => String(value || "").trim())) {
       return { error: "MISSING_STUDENT_IDENTITY", status: 422 };
     }
-    if (!matricule) return { error: "MISSING_MATRICULE", status: 422 };
-    if (seenMatricules.has(matricule)) return { error: "DUPLICATE_MATRICULE", status: 422 };
-    seenMatricules.add(matricule);
+    // Un matricule absent est un avertissement, jamais un motif d’exclusion ou de blocage.
+    // Les doublons de matricules renseignés restent bloquants.
+    if (matricule) {
+      if (seenMatricules.has(matricule)) return { error: "DUPLICATE_MATRICULE", status: 422 };
+      seenMatricules.add(matricule);
+    }
     if (!normalizeGender(student.gender)) return { error: "UNKNOWN_GENDER", status: 422 };
   }
   return null;
