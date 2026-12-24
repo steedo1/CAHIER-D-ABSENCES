@@ -1,3 +1,4 @@
+import { epcPrimaryArabicClassSubjectLabel } from "@/lib/grades/epc-primary-arabic-subject-label";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
 import { getSupabaseServiceClient } from "@/lib/supabaseAdmin";
@@ -182,7 +183,7 @@ export async function GET(req: NextRequest) {
 
     const { data: cls, error: clsErr } = await srv
       .from("classes")
-      .select("id, institution_id")
+      .select("id, institution_id, level, academic_year")
       .eq("id", classId)
       .maybeSingle();
 
@@ -275,6 +276,15 @@ export async function GET(req: NextRequest) {
     }
 
     const items = await mapSubjectIdsToItems(srv, institutionId, subjectIds);
+    const { data: schoolSettings } = await srv.from("institutions")
+      .select("code,code_unique,settings_json").eq("id", institutionId).maybeSingle();
+    for (const item of items) {
+      item.label = epcPrimaryArabicClassSubjectLabel({
+        institutionCode: String(schoolSettings?.code_unique || schoolSettings?.code || ""),
+        settings: schoolSettings?.settings_json, classId, academicYear: String(cls.academic_year || ""),
+        level: cls.level, subjectId: item.subject_id, label: item.label,
+      });
+    }
 
     return NextResponse.json({
       ok: true,

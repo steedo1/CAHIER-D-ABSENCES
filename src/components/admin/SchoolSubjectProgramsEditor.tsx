@@ -17,6 +17,7 @@ type Response = {
   error?: string;
   revision?: string;
   primaryArabicLabels?: Record<string, string>;
+  institution?: { code?: string | null };
 };
 
 /** All curricular choices belong to the school admin; not platform billing. */
@@ -28,6 +29,7 @@ export default function SchoolSubjectProgramsEditor({ onSaved }: { onSaved: () =
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState("");
+  const [epcArabicLabels, setEpcArabicLabels] = useState(false);
   const [primaryArabicLabels, setPrimaryArabicLabels] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -47,6 +49,7 @@ export default function SchoolSubjectProgramsEditor({ onSaved }: { onSaved: () =
         setRevision(data.revision || "");
         setPrimaryArabicLabels(data.primaryArabicLabels || {});
         setSubjects(data.subjects || []);
+        setEpcArabicLabels(data.institution?.code === "E020684");
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : "Chargement impossible.");
       } finally {
@@ -132,7 +135,7 @@ export default function SchoolSubjectProgramsEditor({ onSaved }: { onSaved: () =
           <h3 className="font-semibold">
             {SCHOOL_CYCLE_OPTIONS.find(option => option.id === cycle)?.label || cycle}
           </h3>
-          {cycle === "primary" && tracks.includes("arabic") && <p className="mt-2 text-sm text-slate-600">Libellés arabes du bulletin : modifiez le nom affiché sans changer la matière d’origine, ses notes ni le bulletin français. Laissez le champ vide pour revenir au nom par défaut.</p>}
+          {cycle === "primary" && tracks.includes("arabic") && <p className="mt-2 text-sm text-slate-600">{epcArabicLabels ? "Libellés arabes de la saisie, du registre, des affectations et du bulletin : modifiez le nom affiché sans changer la matière d’origine, ses notes ni le cursus français. Laissez le champ vide pour revenir au nom par défaut." : "Libellés arabes du bulletin : modifiez le nom affiché sans changer la matière d’origine, ses notes ni le bulletin français. Laissez le champ vide pour revenir au nom par défaut."}</p>}
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {subjects.map(subject => (
               <div key={subject.id} className="rounded-lg bg-slate-50 p-3">
@@ -146,7 +149,7 @@ export default function SchoolSubjectProgramsEditor({ onSaved }: { onSaved: () =
                   </label>)}
                 </div>
                 {cycle === "primary" && configuration.subjectTracksByCycle.primary?.[subject.id]?.includes("arabic") && <label className="mt-3 block text-sm text-slate-700">
-                  Nom arabe sur le bulletin
+                  {epcArabicLabels ? "Nom arabe dans la saisie et le bulletin" : "Nom arabe sur le bulletin"}
                   <input type="text" lang="ar" dir="rtl" maxLength={120}
                     className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2"
                     value={primaryArabicLabels[subject.id] || ""}

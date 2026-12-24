@@ -1,3 +1,4 @@
+import { epcPrimaryArabicClassSubjectLabel } from "@/lib/grades/epc-primary-arabic-subject-label";
 import { loadClassComponentContext } from "@/lib/server/school-subject-components";
 import { isPrimaryGradeRegisterClass } from "@/lib/grades/grade-register-scope";
 import { primaryTitleScale } from "@/lib/grades/primary-storage-scale";
@@ -509,6 +510,7 @@ async function loadRegisterOverview(
   periodId: string,
   period: PeriodRow | null,
   academicYear: string,
+  displaySubjectLabel: (subjectId: string, label: string) => string,
 ) {
   const evaluations: EvaluationRow[] = [];
   for (let offset = 0; ; offset += 1000) {
@@ -591,7 +593,7 @@ async function loadRegisterOverview(
         teacher_id: teacherId,
         teacher_name: teacherNames.get(teacherId) || "Enseignant",
         subject_id: String(link?.id || globalId),
-        subject_label: String(link?.custom_name || subjectNames.get(globalId) || "Discipline"),
+        subject_label: displaySubjectLabel(globalId, String(link?.custom_name || subjectNames.get(globalId) || "Discipline")),
         assigned_teacher_names: [...new Set(assignedBySubject.get(globalId)?.values() || [])].sort((a, b) => a.localeCompare(b, "fr")),
         notes_count: 0, published_notes_count: 0, unpublished_notes_count: 0,
         evaluations_count: 0, published_evaluations_count: 0, unpublished_evaluations_count: 0,
@@ -703,8 +705,15 @@ export async function GET(req: NextRequest) {
       return bad("ACADEMIC_YEAR_MISMATCH", 400);
     }
 
+    const { data: schoolSettings } = await srv.from("institutions")
+      .select("code,code_unique,settings_json").eq("id", institutionId).maybeSingle();
+    const displaySubjectLabel = (subjectId: string, label: string) => epcPrimaryArabicClassSubjectLabel({
+      institutionCode: String(schoolSettings?.code_unique || schoolSettings?.code || ""),
+      settings: schoolSettings?.settings_json, classId, academicYear, level: classRow.level,
+      subjectId, label,
+    });
     if (overview) {
-      const items = await loadRegisterOverview(srv, institutionId, classId, periodId, period, academicYear);
+      const items = await loadRegisterOverview(srv, institutionId, classId, periodId, period, academicYear, displaySubjectLabel);
       return json({ ok: true, items, class: classRow, period });
     }
 
@@ -835,7 +844,7 @@ export async function GET(req: NextRequest) {
         id: subject.globalId,
         raw_id: rawSubjectId,
         ids_used: subject.ids,
-        label: subject.label || "Matière",
+        label: displaySubjectLabel(subject.globalId, subject.label || "Matière"),
       },
       teacher_id: teacherId,
       roster,

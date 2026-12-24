@@ -1,4 +1,5 @@
 //src/app/api/admin/affectations/current/route.ts
+import { epcPrimaryArabicClassSubjectLabel } from "@/lib/grades/epc-primary-arabic-subject-label";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
 import { getSupabaseServiceClient } from "@/lib/supabaseAdmin";
@@ -112,6 +113,9 @@ export async function GET(req: NextRequest) {
   const academicYear = academicYearRaw || (await getCurrentAcademicYear(institution_id));
   const shouldFilterYear = Boolean(academicYear && academicYear !== "all");
 
+  const { data: schoolSettings } = await srv.from("institutions")
+    .select("code,code_unique,settings_json").eq("id", institution_id).maybeSingle();
+  const institutionCode = String(schoolSettings?.code_unique || schoolSettings?.code || "");
   // Query (schema-tolerant)
   const { data, error } = await srv
     .from("class_teachers")
@@ -214,14 +218,21 @@ export async function GET(req: NextRequest) {
     const subjId =
       ((is?.subj?.id as string) ?? null) || directSubject?.id || null;
     const subjectKey = instSubId || subjId || rawSubjectId || "NULL";
-    const key = `${teacher_id}::${subjectKey}`;
 
-    const subjectLabel =
+    const baseLabel =
       (is?.custom_name as string) ||
       (is?.subj?.name as string) ||
       directSubject?.name ||
       directSubject?.code ||
       "—";
+    const subjectLabel = epcPrimaryArabicClassSubjectLabel({
+      institutionCode, settings: schoolSettings?.settings_json, classId: currentClassId,
+      academicYear: String(c?.academic_year || ""), level: String(c?.level || ""),
+      subjectId: subjId, label: baseLabel,
+    });
+    // One teacher/subject may cover French and Arabic classes. Different displayed names
+    // must not leak across these contexts. Other schools retain the old grouping.
+    const key = `${teacher_id}::${subjectKey}${institutionCode === "E020684" ? "::" + subjectLabel : ""}`;
 
     if (!groups.has(key)) {
       groups.set(key, {

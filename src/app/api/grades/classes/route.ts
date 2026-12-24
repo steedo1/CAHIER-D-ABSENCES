@@ -1,4 +1,5 @@
 // src/app/api/grades/classes/route.ts
+import { epcPrimaryArabicSubjectLabel } from "@/lib/grades/epc-primary-arabic-subject-label";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase-server";
 import { getSupabaseServiceClient } from "@/lib/supabaseAdmin";
@@ -51,7 +52,7 @@ async function buildFormationLabelMap(
   const map = new Map<string, string>();
   const { data } = await srv
     .from("institutions")
-    .select("settings_json")
+    .select("settings_json,code,code_unique")
     .eq("id", institutionId)
     .maybeSingle();
 
@@ -75,7 +76,7 @@ async function buildFormationLabelMap(
     map.set(`custom:${id}`, name ? `${diploma} — ${name}` : diploma);
   }
 
-  return { map, settings };
+  return { map, settings, institutionCode: String(data?.code_unique || data?.code || "") };
 }
 
 function classContext(
@@ -242,7 +243,7 @@ export async function GET(_req: NextRequest) {
         const primary = it.school_cycle === "primary";
         const tracks = primary && subjectId
           ? primarySubjectTeachingTracks(institutionContext.settings, it.academic_year, it.class_id, subjectId) : [];
-        return (tracks.length ? tracks : [it.teaching_track]).map(track => ({ ...it, subject_id: subjectId || it.subject_id, subject_name: subjectName, teaching_track: track,
+        return (tracks.length ? tracks : [it.teaching_track]).map(track => ({ ...it, subject_id: subjectId || it.subject_id, subject_name: subjectName === null ? null : epcPrimaryArabicSubjectLabel({ institutionCode: institutionContext.institutionCode, settings: institutionContext.settings, cycle: it.school_cycle, track, subjectId, label: subjectName }), teaching_track: track,
           configured_scale: primary ? (track && subjectId ? primarySubjectScale(institutionContext.settings, {
             year: it.academic_year, classId: it.class_id, level: it.level, track,
             subjectId, subjectName: subjectName || "",
@@ -273,7 +274,7 @@ export async function GET(_req: NextRequest) {
             class_label: cls.label,
             level: cls.level,
             subject_id: subjectId,
-            subject_name: subjectName,
+            subject_name: epcPrimaryArabicSubjectLabel({ institutionCode: institutionContext.institutionCode, settings: institutionContext.settings, cycle: context.school_cycle, track, subjectId, label: subjectName }),
             academic_year: cls.academic_year,
             teaching_track: track,
             configured_scale: context.school_cycle === "primary" && track
