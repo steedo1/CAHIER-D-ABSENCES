@@ -2088,6 +2088,13 @@ export default function AdminStudentsByClassPage() {
               >
                 Liste PDF (classe)
               </Button>
+              {cfg.institution_code === "E020684" && isPrimaryClassSelection && classId &&
+                (role === "admin" || role === "super_admin") ? (
+                  <a href={`/admin/classes/moyennes-compositions/${encodeURIComponent(classId)}?academic_year=${encodeURIComponent(academicYear)}`}
+                    className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
+                    Moyennes faibles (composition)
+                  </a>
+                ) : null}
               {ordinarySchoolCsvEnabled && educationScope.educationType === "general_secondary" ? (
                 <Button
                   tone="white"

@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {setup,req,year,cls,math,pupil0,pupil1,teacher,report} from "./helpers/primary-event-fixture.mjs";
+const path="src/app/api/admin/classes/[id]/moyennes-compositions/route.ts";
+const request=(event="",track="french")=>req("/api/admin/classes/"+cls+"/moyennes-compositions?"+new URLSearchParams({academic_year:year,...(event?{event,track}:{})}));
+const context=(id=cls)=>({params:Promise.resolve({id})});
+function fixture() {
+ const db=setup("CP1"); db.tables.institutions[0].code_unique="E020684";
+ const date="2026-12-10";
+ for(const [track,id,scale,score] of [["french","fr",10,4],["arabic","ar",20,0]]) {
+  db.tables.grade_evaluations.push({id,class_id:cls,subject_id:math,title:"MCPE:O:DEC:"+track,eval_date:date,eval_kind:"composition",academic_year:year,is_published:true,publication_status:"published",publication_version:1,scale,coeff:1});
+  db.tables.grade_published_scores.push({id:"s-"+id,class_id:cls,institution_id:db.legacyId,evaluation_id:id,student_id:pupil0,subject_id:math,score,scale,coeff:1,publication_version:1,is_current:true,eval_date:date});
+ }
+ return db;
+}
+test("real authorized route uses bulletin mean, French/Arabic separated, missing and zero distinct",async()=>{
+ const db=fixture(), api=db.admin(path);
+ const overview=await api.GET(request(),context());
+ assert.equal(overview.status,200,JSON.stringify(await overview.clone().json()));
+ const info=await overview.json(); assert.deepEqual(info.tracks,["french","arabic"]); assert.ok(!info.events.some(e=>e.code==="NIV1"));
+ const fr=await api.GET(request("DEC"),context()); assert.equal(fr.status,200,JSON.stringify(await fr.clone().json()));
+ const f=await fr.json(); assert.equal(f.assessmentCount,1);assert.equal(f.rows.length,2);assert.equal(f.rows.find(r=>r.id===pupil0).average,4);assert.equal(f.rows.find(r=>r.id===pupil1).average,null);
+ const ar=await api.GET(request("DEC","arabic"),context());assert.equal(ar.status,200,JSON.stringify(await ar.clone().json()));
+ const a=await ar.json();assert.equal(a.rows.length,1);assert.equal(a.rows[0].id,pupil0);assert.equal(a.rows[0].average,0);
+ assert.equal((await api.GET(request("FEV"),context())).status,400);
+ const official=await report(db,"DEC"); assert.equal(official.specialized.documents.find(r=>r.studentId===pupil0).document.french.generalAverage,f.rows.find(r=>r.id===pupil0).average);
+});
+test("draft assessment blocks classification; teacher and foreign class cannot access",async()=>{
+ const db=fixture(),api=db.admin(path);
+ const draft={...db.tables.grade_evaluations[0],id:"draft",subject_id:"unpublished-subject",is_published:false,publication_status:"draft"};
+ db.tables.grade_evaluations.push(draft);
+ const res=await api.GET(request("DEC"),context());assert.equal(res.status,200,JSON.stringify(await res.clone().json()));
+ const b=await res.json();assert.equal(b.unpublishedCount,1);assert.ok(b.rows.every(r=>r.average===null));
+ assert.equal((await db.teacher(path).GET(request("DEC"),context())).status,403);
+ assert.equal((await api.GET(request("DEC"),context("99999999-8888-4888-8888-888888888888"))).status,404);
+ db.tables.institutions[0].code_unique="UNRELATED";
+ assert.equal((await api.GET(request("DEC"),context())).status,403);
+});
