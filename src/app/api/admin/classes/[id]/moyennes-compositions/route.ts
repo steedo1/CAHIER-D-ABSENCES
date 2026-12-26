@@ -5,6 +5,7 @@ import { requireInstitutionRole } from "@/lib/auth/server-context";
 import { parseSchoolCyclesSettings, resolveSchoolCycleForClass } from "@/lib/school-cycles";
 import { normalizeSchoolLevel } from "@/lib/school-levels";
 import { readPrimaryEventsCatalog, parsePrimaryEventTitle, primarySchoolYearIsValid, type PrimaryLevel } from "@/lib/grades/primary-evaluation-events";
+import { primarySubjectTeachingTrack } from "@/lib/grades/primary-subject-scale";
 import { readStudentProgramSettings } from "@/lib/school-student-programs";
 import { loadSpecializedBulletin, type SpecializedBulletinPayload } from "@/lib/server/specialized-bulletin";
 import { verifiedCompositionMean } from "@/lib/primary-composition-support";
@@ -55,12 +56,13 @@ export async function GET(req:NextRequest, context:{params:Promise<{id:string}>}
     // composition/cursus to be published, and all their marks present for the
     // pupil. Do not invent a mark for an unpublished or missing assessment.
     const {data:evaluations,error:ee}=await service.from("grade_evaluations")
-      .select("id,title,is_published,publication_status,publication_version")
+      .select("id,subject_id,title,is_published,publication_status,publication_version")
       .eq("class_id",id).eq("academic_year",year).eq("eval_date",event.date).limit(501);
     if(ee||!evaluations||evaluations.length>=501)return reply({error:"Évaluations indisponibles."},503);
     const expected=evaluations.filter(e=>{
       const marker=parsePrimaryEventTitle(e.title);
-      return marker?.code===event.code&&marker.kind===event.kind&&marker.track===track;
+      return marker?.code===event.code&&marker.kind===event.kind&&!!e.subject_id&&
+        primarySubjectTeachingTrack(inst.settings_json,year,id,e.subject_id,marker.track)===track;
     });
     const allPublished=expected.length>0&&expected.every(e=>e.is_published&&(!e.publication_status||e.publication_status==="published"));
     const versions=new Map(expected.map(e=>[e.id,e.publication_version]));
@@ -76,12 +78,24 @@ export async function GET(req:NextRequest, context:{params:Promise<{id:string}>}
       if(scores.length<500)break;
       if(offset+500>=20000)return reply({error:"Liste incomplète."},503);
     }
+    const assignedSubjects=new Set(expected.map(e=>e.subject_id));
+    const missingRequiredSubjects=new Map<string,string>();
+    for(const row of body.specialized.documents)for(const subject of row.document[track]?.subjects||[])
+      if(subject.includeInAverage!==false&&!assignedSubjects.has(subject.id))missingRequiredSubjects.set(subject.id,subject.name);
     const rows=body.specialized.documents.flatMap(row=>{
       const program=row.document[track];
       if(!program)return [];
+      // EPC bilingual bulletins retain the configured curriculum even when
+      // an entire subject has no published assessment. A printable partial
+      // bulletin must never be confused with a complete support-list mean.
+      const required=program.subjects.filter(subject=>subject.includeInAverage!==false);
+      const completeCurriculum=required.length>0&&required.every(subject=>
+        typeof subject.average==="number"&&Number.isFinite(subject.average)&&subject.average>=0&&
+        typeof subject.denominator==="number"&&Number.isFinite(subject.denominator)&&subject.denominator>0&&
+        subject.average<=subject.denominator);
       return [{id:row.studentId,name:[row.document.student.lastName,row.document.student.firstName].filter(Boolean).join(" "),
-        ...verifiedCompositionMean(program,allPublished&&scored.get(row.studentId)?.size===expected.length&&row.programReadiness[track]===true,row.problemsByProgram?.[track]??[])}];
+        ...verifiedCompositionMean(program,completeCurriculum&&allPublished&&scored.get(row.studentId)?.size===expected.length&&row.programReadiness[track]===true,row.problemsByProgram?.[track]??[])}];
     });
-    return reply({...info,event,track,rows,assessmentCount:expected.length,unpublishedCount:expected.filter(e=>!e.is_published||(e.publication_status&&e.publication_status!=="published")).length});
+    return reply({...info,event,track,rows,assessmentCount:expected.length,missingRequiredSubjects:[...missingRequiredSubjects.values()].sort((a,b)=>a.localeCompare(b,"fr")),unpublishedCount:expected.filter(e=>!e.is_published||(e.publication_status&&e.publication_status!=="published")).length});
   }catch{return reply({error:"Impossible de vérifier les résultats."},503);}
 }
