@@ -362,6 +362,8 @@ const ADMIN_DUPLICATA_CORRESPONDENCE_ITEM: NavItem = {
   Icon: Copy,
 };
 
+const PAYMENT_CONTROL_ITEM: NavItem = { href: "/admin/finance/controle-paiements", label: "Contrôle des paiements", Icon: ShieldCheck };
+
 const FINANCE_FULL_ITEMS: NavItem[] = [
   { href: "/admin/finance", label: "Tableau financier", Icon: LayoutDashboard },
   {
@@ -393,6 +395,7 @@ const FINANCE_FULL_ITEMS: NavItem[] = [
   },
   { href: "/admin/finance/expenses", label: "Dépenses", Icon: FileText },
   { href: "/admin/finance/reports", label: "Rapports", Icon: BarChart3 },
+  PAYMENT_CONTROL_ITEM,
   {
     href: "/admin/finance/online-payments",
     label: "Paiement en ligne",
@@ -1048,15 +1051,16 @@ export default function SidebarNav({ role }: { role: AppRole | null }) {
       if (item.href === "/admin/cartes-scolaires" && !isAdmin && !isEducator) return [];
       if (item.href.startsWith("/admin/finance")) {
         if (isAdmin) return canGeneralDirectorViewFinance
-          ? [item, ADMIN_PAYROLL_ITEM]
+          ? [item, PAYMENT_CONTROL_ITEM, ADMIN_PAYROLL_ITEM]
           : [ADMIN_PAYROLL_ITEM];
         if (isEducator) return [];
+        if (item.href === "/admin/finance" && (role === "founder" || role === "super_admin")) return [item, PAYMENT_CONTROL_ITEM];
         return [item];
       }
       if (isEducator && item.href.startsWith("/admin/communication")) return [];
       return [item];
     });
-  }, [isFileCorrespondent, isAdmin, isEducator, isFinanceManager, isFinanceOnlyShell, canGeneralDirectorViewFinance]);
+  }, [isFileCorrespondent, isAdmin, isEducator, isFinanceManager, isFinanceOnlyShell, canGeneralDirectorViewFinance, role]);
 
   const callsControlItems = React.useMemo(
     () => (isFileCorrespondent || isInfirmier || isFinanceManager || isFinanceOnlyShell ? [] : CALLS_CONTROL_ITEMS),

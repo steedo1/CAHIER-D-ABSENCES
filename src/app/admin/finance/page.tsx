@@ -15,6 +15,7 @@ import {
   School2,
   TrendingUp,
   BadgeDollarSign,
+  ShieldCheck,
 } from "lucide-react";
 import { getSupabaseServiceClient } from "@/lib/supabaseAdmin";
 import {
@@ -693,6 +694,16 @@ export default async function AdminFinancePage({
           icon={<TrendingUp className="h-5 w-5" />}
           title="Rapports"
           description="Voir les synthèses financières et répartitions par classe ou catégorie."
+        />
+        <QuickLinkCard
+          href={financeYearHref(
+            "/admin/finance/controle-paiements",
+            selectedAcademicYearCode,
+          )}
+          icon={<ShieldCheck className="h-5 w-5" />}
+          title="Contrôle des paiements"
+          description="Contrôler les règlements enregistrés par élève, classe et rubrique, et exporter les listes."
+          badge="Lecture seule"
         />
         <QuickLinkCard
           href={financeYearHref(
