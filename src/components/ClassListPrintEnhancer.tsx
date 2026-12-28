@@ -70,10 +70,11 @@ function applyPrintMutations(sheet: HTMLElement, mode: PrintMode): PrintMutation
       return;
     }
     if (context) context.font = "700 12px Arial, Helvetica, sans-serif";
+    const nameWidth = sheet.closest(".primary-class-list") ? 220 : 285;
     const fitted = fitClassListName({
       fullName: cell.dataset.fullName || cell.textContent || "",
       lastName: cell.dataset.lastName, firstName: cell.dataset.firstName,
-    }, 285, (text) => context?.measureText(text).width ?? estimateClassListNameWidth(text));
+    }, nameWidth, (text) => context?.measureText(text).width ?? estimateClassListNameWidth(text));
     cell.textContent = fitted.text;
     cell.style.setProperty("--class-list-name-font-size", `${12 * fitted.scale}px`);
   });

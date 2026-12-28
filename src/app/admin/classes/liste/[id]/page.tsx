@@ -2390,7 +2390,7 @@ export default function ClassListPrintPage() {
                           : customized || writingList ? formatTraditionalStudentName(student) : fitClassListName({
                               fullName: formatTraditionalStudentName(student),
                               lastName: student.last_name, firstName: student.first_name,
-                            }, 285, estimateClassListNameWidth).text}
+                            }, primaryList ? 220 : 285, estimateClassListNameWidth).text}
                       </td>
                       {(!unified || showAffect) && <td className="col-affect">{affectationShort(student.is_affecte)}</td>}
                       {(!unified || showBirth) && <td className="col-date">{formatDateFR(student.birthdate)}</td>}
