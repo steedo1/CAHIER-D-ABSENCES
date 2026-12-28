@@ -12,6 +12,7 @@ import {
 
 import { rosterAverageTone, compareRosterMerit, rosterSeriesFamily, rosterSeriesValues } from "@/lib/class-list-results";
 import type { ClassListMarkSubject } from "@/lib/class-list-subjects";
+import { groupWritingSubjects, writingPageSize, primaryNoteWidth } from "@/lib/class-list-writing-layout";
 import DocumentDirectionSignatures from "@/components/DocumentDirectionSignatures";
 import type { TeachingDocumentSignatory } from "@/lib/franco-arabic-document-signatories";
 import { fitClassListName, estimateClassListNameWidth } from "@/lib/class-list-name";
@@ -803,7 +804,8 @@ export default function ClassListPrintPage() {
   const unified = !primaryList && !arabicList;
   const classicSettings = noteCount === 4 && showMatricule && showAffect && showBirth && showSex && showRepeater && !showAverage && !showRank && printOrientation === "portrait";
   const customized = unified && !classicSettings;
-  const landscape = primaryList || (unified && printOrientation === "landscape");
+  const isEpcArabicList = arabicList && data?.institution.code === "E020684";
+  const landscape = primaryList || isEpcArabicList || (unified && printOrientation === "landscape");
   const preferenceKey = data && unified ? "mon-cahier:class-list:v2:" + data.institution.id : "";
 
   function resetPrintSettings() {
@@ -842,7 +844,9 @@ export default function ClassListPrintPage() {
       const index = n + 1;
       return { id: String(index), name: `Note ${index}`, shortName: customized ? `N${index}` : `Note ${index}`, denominator: null };
     });
-  const printedColumnCount = (unified ? 2 + Number(showMatricule) + Number(showAffect) + Number(showBirth) + Number(showSex) + Number(showRepeater) : 7) + noteColumns.length + Number(showAverage) + Number(showRank);
+  const subjectGroups = primaryList ? groupWritingSubjects(noteColumns, Number(showAverage) + Number(showRank)) : [noteColumns];
+  const writingList = (primaryList && (data?.institution.code === "E020684" || subjectGroups.length > 1)) || isEpcArabicList;
+  const identityColumnCount = unified ? 2 + Number(showMatricule) + Number(showAffect) + Number(showBirth) + Number(showSex) + Number(showRepeater) : 7;
   const availableWidth = landscape ? 285 : 198;
   const fixedWidth = 7 + Number(showMatricule) * 22 + Number(showAffect) * 10 + Number(showBirth) * 23 + Number(showSex) * 10 + Number(showRepeater) * 10 + noteCount * (landscape ? 16 : 11) + Number(showAverage) * (landscape ? 18 : 14) + Number(showRank) * (landscape ? 14 : 10);
   const widthScale = Math.min(1, availableWidth * 0.65 / fixedWidth);
@@ -854,31 +858,32 @@ export default function ClassListPrintPage() {
   // Exemple : 40 élèves -> 20 au recto + 20 au verso.
   // Au-delà de 56 élèves, une feuille supplémentaire est préférable à des
   // lignes trop écrasées. Le secondaire garde sa pagination historique.
-  const isEpcArabicList = arabicList && data?.institution.code === "E020684";
-  const primaryComfortableRows = isEpcArabicList ? 16 : 24;
-  const primaryMaximumRows = isEpcArabicList ? 18 : 28;
+  const primaryComfortableRows = 24;
+  const primaryMaximumRows = 28;
   const primaryPageCount = Math.max(
     1,
     Math.ceil(printedStudents.length / primaryMaximumRows),
     printedStudents.length > primaryComfortableRows ? 2 : 1,
   );
-  const studentsPerSheet = primaryList
+  const studentsPerSheet = writingList
+    ? writingPageSize(printedStudents.length)
+    : primaryList
     ? Math.max(1, Math.ceil(printedStudents.length / primaryPageCount))
-    : isEpcArabicList ? 28
     : customized ? Math.max(1, Math.ceil(printedStudents.length / Math.max(1, Math.ceil(printedStudents.length / customPageCapacity))))
     : printedStudents.length > 45 && printedStudents.length <= 90
       ? Math.ceil(printedStudents.length / 2)
       : 45;
 
-  // La numérotation continue d'une feuille à l'autre ; l'en-tête institutionnel
-  // est réservé à la première feuille seulement.
-  const printedPages = useMemo(() => Array.from(
+  // Répéter les identités dans chaque volet de matières, sans perdre d'élève ni de matière.
+  const studentPages = Array.from(
     { length: Math.max(1, Math.ceil(printedStudents.length / studentsPerSheet)) },
     (_, pageIndex) => ({
       students: printedStudents.slice(pageIndex * studentsPerSheet, (pageIndex + 1) * studentsPerSheet),
       startIndex: pageIndex * studentsPerSheet,
     }),
-  ), [printedStudents, studentsPerSheet]);
+  );
+  const printedPages = subjectGroups.flatMap((subjects, groupIndex) =>
+    studentPages.map(page => ({ ...page, subjects, groupIndex })));
 
   function updateStudent(id: string, patch: Partial<EditableStudent>) {
     setEditable((prev) => ({
@@ -1187,18 +1192,25 @@ export default function ClassListPrintPage() {
     setPdfLink(null);
     try {
       const root = document.querySelector(".class-list-print-root");
-      const table = root?.querySelector("table.roster-table");
-      if (!root || !table) throw Error("La liste n’est pas encore chargée.");
-      const columns = Array.from(table.querySelectorAll("thead th")).map(th => ({
-        label: (th.textContent || "").trim(),
-        kind: Array.from(th.classList).find(name => name.startsWith("col-")) || "",
-      }));
-      const rows = Array.from(root.querySelectorAll<HTMLTableRowElement>("table.roster-table tbody tr"))
-        .filter(row => row.querySelector("td.col-name"))
-        .map(row => Array.from(row.cells).map(cell =>
+      if (!root) throw Error("La liste n’est pas encore chargée.");
+      const tables = Array.from(root.querySelectorAll<HTMLTableElement>("table.roster-table"));
+      if (!tables.length) throw Error("La liste n’est pas encore chargée.");
+      const sections = subjectGroups.map((_, groupIndex) => {
+        const groupTables = tables.filter(table => Number(table.dataset.subjectGroup || 0) === groupIndex);
+        const table = groupTables[0];
+        if (!table) throw Error("Volet de matières incomplet.");
+        const columns = Array.from(table.querySelectorAll("thead th")).map(th => ({
+          label: (th.textContent || "").trim(),
+          kind: Array.from(th.classList).find(name => name.startsWith("col-")) || "",
+        }));
+        const studentRows = groupTables.flatMap(table => Array.from(table.querySelectorAll<HTMLTableRowElement>("tbody tr")))
+          .filter(row => row.querySelector("td.col-name"));
+        const rows = studentRows.map(row => Array.from(row.cells).map(cell =>
           cell.classList.contains("col-name") ? cell.dataset.fullName || cell.textContent?.trim() || "" : cell.textContent?.trim() || ""));
-      const averageTones = Array.from(root.querySelectorAll<HTMLTableRowElement>("table.roster-table tbody tr"))
-        .filter(row => row.querySelector("td.col-name")).map(row => row.querySelector<HTMLElement>("td.col-average")?.dataset.averageTone || "");
+        const averageTones = studentRows.map(row => row.querySelector<HTMLElement>("td.col-average")?.dataset.averageTone || "");
+        return { columns, rows, averageTones };
+      });
+      const { columns, rows, averageTones } = sections[0];
       const staff = Array.from(root.querySelectorAll(".staff-line > div")).map(el => (el as HTMLElement).innerText.trim().replace(/\s+/g, " ")).filter(Boolean);
       let logo: string | undefined;
       const img = root.querySelector<HTMLImageElement>(".school-logo");
@@ -1218,7 +1230,8 @@ export default function ClassListPrintPage() {
       }
       const { downloadClassListBlob } = await import("@/lib/class-list-download");
       const blob = await downloadClassListBlob({ school: data.institution.name, classLabel: printClassLabel + (wantsResults && resultPeriodLabel ? " — " + resultPeriodLabel : ""),
-        year: academicYearLabel, staff, columns, rows, averageTones, landscape, logo, provisional: unified && documentType === "provisional" });
+        year: academicYearLabel, staff, columns, rows, averageTones, landscape, logo, provisional: unified && documentType === "provisional",
+         sections: sections.length > 1 ? sections : undefined, writing: writingList || primaryList });
       const name = (unified && documentType === "provisional" ? "liste-provisoire-" : "liste-classe-") + String(printClassLabel || "classe").replace(/[^a-zA-Z0-9_-]+/g, "-") + ".pdf";
       const url = URL.createObjectURL(blob);
       setPdfLink({ url, name });
@@ -1236,11 +1249,11 @@ export default function ClassListPrintPage() {
   return (
     <main className="min-h-screen bg-slate-100 px-4 py-5 text-slate-950 print:bg-white print:p-0">
       <style jsx global>{`
-        .primary-class-list .roster-table .col-no { width: 2%; }
-        .primary-class-list .roster-table .col-matricule { width: 9%; }
-        .primary-class-list .roster-table .col-name { width: 27%; }
-        .primary-class-list .roster-table .col-affect { width: 4%; }
-        .primary-class-list .roster-table .col-date { width: 10%; }
+        .primary-class-list .roster-table .col-no { width: 2.5%; }
+        .primary-class-list .roster-table .col-matricule { width: 8%; }
+        .primary-class-list .roster-table .col-name { width: 22%; }
+        .primary-class-list .roster-table .col-affect { width: 3.5%; }
+        .primary-class-list .roster-table .col-date { width: 9%; }
         .primary-class-list .roster-table .col-sex, .primary-class-list .roster-table .col-red { width: 3%; }
         .primary-class-list .roster-table .col-note { width: auto; }
         .primary-class-list .roster-table .col-average, .primary-class-list .roster-table .col-rank { width: 6%; text-align: center; }
@@ -1251,8 +1264,8 @@ export default function ClassListPrintPage() {
            La règle @page sans nom est aussi reconnue par Chrome Android.
            Secondaire et maternelle conservent strictement A4 portrait. */
         @page {
-          size: ${customized ? (landscape ? "A4 landscape" : "A4 portrait") : (primaryList ? "A4 landscape" : "A4 portrait")};
-          margin: ${primaryList || customized ? "6mm" : "8mm"};
+          size: ${landscape ? "A4 landscape" : "A4 portrait"};
+          margin: ${landscape || customized ? "6mm" : "8mm"};
         }
 
         .class-list-sheet {
@@ -1634,6 +1647,7 @@ export default function ClassListPrintPage() {
         {pdfLink && <a href={pdfLink.url} download={pdfLink.name} className="font-semibold text-blue-700 underline">PDF prêt — télécharger à nouveau</a>}
       </div>}
 
+      {data && writingList && <div className="screen-toolbar mx-auto mb-4 max-w-6xl rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700">Format A4 paysage — cases agrandies pour écrire à la main. {subjectGroups.length > 1 ? `${subjectGroups.length} volets de matières avec la même numérotation des élèves.` : ""} Imprimez à taille réelle (100 %).</div>}
       {data && !unified && (
         <section className="screen-toolbar mx-auto mb-4 max-w-6xl rounded-2xl border bg-white p-4 shadow-sm">
           <div className="font-semibold text-slate-900">Résultats</div>
@@ -2221,8 +2235,8 @@ export default function ClassListPrintPage() {
           </button>
         </div>
       ) : data ? (
-        <section data-unified-print={unified ? "true" : undefined} className={`class-list-print-root ${primaryList ? "primary-class-list" : ""} ${arabicList ? "arabic-class-list" : ""} ${customized ? "custom-class-list" : ""} ${data.institution.code === "E020684" ? "epc-dimbokro-class-list" : ""}`}>
-          {printedPages.map(({ students: pageStudents, startIndex }, pageIndex) => (
+        <section data-unified-print={unified ? "true" : undefined} className={`class-list-print-root ${primaryList ? "primary-class-list" : ""} ${arabicList ? "arabic-class-list" : ""} ${customized ? "custom-class-list" : ""} ${writingList ? "writing-class-list" : ""} ${data.institution.code === "E020684" ? "epc-dimbokro-class-list" : ""}`}>
+          {printedPages.map(({ students: pageStudents, startIndex, subjects: pageSubjects, groupIndex }, pageIndex) => (
           <article
             className={`class-list-sheet ${primaryList
               ? pageStudents.length > 24 ? "class-list-sheet-medium"
@@ -2311,12 +2325,16 @@ export default function ClassListPrintPage() {
               </div>
             </div>}
 
+            {writingList && (pageIndex > 0 || subjectGroups.length > 1) && <div className="writing-page-context">
+              {data.institution.name} — {printClassLabel} — {academicYearLabel}
+              {subjectGroups.length > 1 && <> — {arabicList ? "المجموعة (Volet)" : "Volet"} {groupIndex + 1}/{subjectGroups.length}</>}
+            </div>}
             <div className="class-list-roster-region">
               {data.institution.logo_url ? (
                 <img src={data.institution.logo_url} alt="" aria-hidden="true"
                   className="class-list-watermark" />
               ) : null}
-            <table className="roster-table">
+            <table className="roster-table" data-subject-group={groupIndex}>
               <thead>
                 <tr>
                   <th className="col-no">{arabicList ? "م" : "N°"}</th>
@@ -2326,8 +2344,8 @@ export default function ClassListPrintPage() {
                   {(!unified || showBirth) && <th className="col-date">{arabicList ? "الميلاد (Né le)" : "Né(e) le"}</th>}
                   {(!unified || showSex) && <th className="col-sex">{arabicList ? "الجنس" : "Sexe"}</th>}
                   {(!unified || showRepeater) && <th className="col-red">{arabicList ? "إعادة" : "Red"}</th>}
-                  {noteColumns.map(subject => <th key={subject.id} className="col-note"
-                    title={subject.name} style={primaryList ? { width: `${(42 - 6 * (Number(showAverage) + Number(showRank))) / Math.max(noteColumns.length, 1)}%` } : undefined}>
+                  {pageSubjects.map(subject => <th key={subject.id} className="col-note" data-subject-id={subject.id}
+                    title={subject.name} style={primaryList ? { width: primaryNoteWidth(pageSubjects.length, Number(showAverage) + Number(showRank)) } : undefined}>
                     {arabicList && primaryList ? (
                       <span className="arabic-subject-heading" dir="rtl" lang="ar"
                         title={arabicClassListSubject(subject.name, subject.shortName).legend}>
@@ -2344,7 +2362,7 @@ export default function ClassListPrintPage() {
                 {pageStudents.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={printedColumnCount}
+                      colSpan={identityColumnCount + pageSubjects.length + Number(showAverage) + Number(showRank)}
                       className="py-8 text-center text-slate-500"
                     >
                       {arabicList ? "لا يوجد تلاميذ في هذا القسم (Aucun élève)" : "Aucun élève inscrit dans cette classe."}
@@ -2369,7 +2387,7 @@ export default function ClassListPrintPage() {
                       >
                         {arabicList && student.full_name_ar
                           ? student.full_name_ar
-                          : customized ? formatTraditionalStudentName(student) : fitClassListName({
+                          : customized || writingList ? formatTraditionalStudentName(student) : fitClassListName({
                               fullName: formatTraditionalStudentName(student),
                               lastName: student.last_name, firstName: student.first_name,
                             }, 285, estimateClassListNameWidth).text}
@@ -2378,7 +2396,7 @@ export default function ClassListPrintPage() {
                       {(!unified || showBirth) && <td className="col-date">{formatDateFR(student.birthdate)}</td>}
                       {(!unified || showSex) && <td className="col-sex">{sexShort(student.gender)}</td>}
                       {(!unified || showRepeater) && <td className="col-red">{student.is_repeater ? "R" : ""}</td>}
-                      {noteColumns.map(subject => <td key={subject.id} className="col-note"></td>)}
+                      {pageSubjects.map(subject => <td key={subject.id} className="col-note"></td>)}
                       {showAverage && <td className="col-average" data-average-tone={resultsReady && resultColors ? rosterAverageTone(resultValues[student.id]) : undefined}>{formatRosterAverage(resultValues[student.id])}</td>}
                       {showRank && <td className="col-rank">{formatRosterRank(resultValues[student.id])}{mixedRanks && resultValues[student.id]?.rank != null && seriesChoices.includes(seriesById.get(student.id) || "") ? " " + (seriesById.get(student.id) || "").slice(-2) : ""}</td>}
                     </tr>

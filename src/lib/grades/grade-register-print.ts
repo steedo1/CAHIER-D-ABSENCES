@@ -125,7 +125,7 @@ export function buildGradeRegisterPrintHtml(input: GradeRegisterPrintInput): str
     'th{font-weight:700;text-align:center;vertical-align:middle}' +
     'td.order,td.score{text-align:center;font-variant-numeric:tabular-nums}' +
     'td.matricule{white-space:nowrap;font-size:9.5pt}' +
-    'td.name{font-weight:500;white-space:nowrap;text-align:start}' +
+    'td.name{font-weight:500;white-space:normal;overflow-wrap:anywhere;text-align:start}' +
     '.name-head{text-align:start}.detail{display:block;font-size:9pt;font-weight:400;margin-top:3px}' +
     '@media print{.print-action{display:none}.sheet{padding:0}body{margin:0}}' +
     '</style></head><body>' +

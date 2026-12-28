@@ -839,15 +839,15 @@ export default function AdminNotesEvaluationsPage() {
         const parts = d.slice(0, 10).split("-");
         return parts.length === 3 ? parts[2] + "/" + parts[1] : d;
       };
-      // Jusqu'à 20 évaluations sur la largeur A4. Au-delà, garder une taille
-      // lisible et répéter les identifiants et la moyenne sur chaque volet.
+      // Limiter le nombre de colonnes pour laisser la place aux notes et aux barèmes.
+      // Les volets répètent l'identité et la moyenne officielle, sans recalcul.
+      const groupSize = 12;
       const groups: MatrixEval[][] = [];
-      for (let i = 0; i < evaluations.length; i += 20) groups.push(evaluations.slice(i, i + 20));
-      const compact = students.length > 38 || evaluations.length > 12;
+      for (let i = 0; i < evaluations.length; i += groupSize) groups.push(evaluations.slice(i, i + groupSize));
       const hasDrafts = evaluations.some(ev => !ev.is_published);
       const title = "Registre des notes";
       const sections = groups.map((group, groupIndex) => {
-        const headers = group.map((ev, i) => `<th class="note">Note ${groupIndex * 20 + i + 1}<span>/${escapeHtml(String(ev.scale))} · c${escapeHtml(String(ev.coeff))}</span><span>${escapeHtml(dateLabel(ev.eval_date))}${ev.is_published ? "" : " *"}</span></th>`).join("");
+        const headers = group.map((ev, i) => `<th class="note">Note ${groupIndex * groupSize + i + 1}<span>/${escapeHtml(String(ev.scale))} · c${escapeHtml(String(ev.coeff))}</span><span>${escapeHtml(dateLabel(ev.eval_date))}${ev.is_published ? "" : " *"}</span></th>`).join("");
         const rows = students.map((st, i) => {
           const marks = matrix.marks[st.student_id] || {};
           const cells = group.map(ev => {
@@ -873,7 +873,7 @@ export default function AdminNotesEvaluationsPage() {
       const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${title}</title><style>
         @page { size: A4 landscape; margin: 7mm; }
         * { box-sizing: border-box; }
-        body { margin: 0; color: #111; font-family: Arial, sans-serif; font-size: ${compact ? "8pt" : "9pt"}; }
+        body { margin: 0; color: #111; font-family: Arial, sans-serif; font-size: 10pt; }
         section + section { break-before: page; }
         header { margin: 0 0 2mm; line-height: 1.25; }
         .school { text-align: center; font-weight: bold; font-size: 10pt; }
@@ -881,13 +881,14 @@ export default function AdminNotesEvaluationsPage() {
         table { width: 100%; table-layout: fixed; border-collapse: collapse; }
         thead { display: table-header-group; }
         tr { break-inside: avoid; page-break-inside: avoid; }
-        th, td { border: .2mm solid #999; padding: ${compact ? ".25mm .4mm" : ".55mm .7mm"}; line-height: 1.05; vertical-align: middle; }
-        th { background: #eee; text-align: center; font-size: ${evaluations.length > 12 ? "7pt" : "8pt"}; overflow-wrap: anywhere; }
+        th, td { border: .2mm solid #999; padding: .7mm .7mm; line-height: 1.2; vertical-align: middle; }
+        th { background: #eee; text-align: center; font-size: 9pt; overflow-wrap: anywhere; }
         th span { display: block; font-weight: normal; }
+        tbody tr { height: 6.5mm; }
         .num, .avg { text-align: center; font-variant-numeric: tabular-nums; }
         .name, .matricule { overflow-wrap: anywhere; }
         .avg { font-weight: bold; background: #f2f2f2; }
-        .legend { font-size: 7pt; margin: 1mm 0 0; }
+        .legend { font-size: 9pt; margin: 1mm 0 0; }
         @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
       </style></head><body>${sections}</body></html>`;
       if (win.closed) return;

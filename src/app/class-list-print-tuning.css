@@ -349,3 +349,60 @@
   body .class-list-print-root.epc-dimbokro-class-list .primary-subject-legend,
   body .class-list-print-root.epc-dimbokro-class-list .sheet-footer { font-size: 9pt !important; }
 }
+
+/* Writing sheets: keep the 285 mm printable width and repeat class context
+   on continuation sheets. No transform/zoom: the paper cells stay physical. */
+.writing-page-context {
+  margin: 2mm 0;
+  font-size: 10pt;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+@media print {
+  body .class-list-print-root.primary-class-list .roster-table thead th.col-note,
+  body .class-list-print-root.primary-class-list .arabic-subject-heading,
+  body .class-list-print-root.primary-class-list .subject-denominator {
+    font-size: 9pt !important;
+    white-space: normal !important;
+    overflow-wrap: normal !important;
+    line-height: 1.15 !important;
+  }
+  body .class-list-print-root.writing-class-list .roster-table thead th {
+    font-size: 9pt !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    padding: .6mm .5mm !important;
+  }
+  body .class-list-print-root.writing-class-list .roster-table tbody tr {
+    height: 7mm !important;
+    break-inside: avoid !important;
+  }
+  body .class-list-print-root.writing-class-list .roster-table tbody td {
+    padding: .5mm .7mm !important;
+    font-size: 10pt !important;
+    line-height: 1.2 !important;
+    overflow-wrap: anywhere !important;
+    white-space: normal !important;
+  }
+  body .class-list-print-root.writing-class-list .roster-table tbody .col-name,
+  body .class-list-print-root.writing-class-list .roster-table tbody .col-name[dir="rtl"] {
+    font-size: 11pt !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: normal !important;
+  }
+  body .class-list-print-root.writing-class-list .roster-table .col-note {
+    white-space: normal !important;
+  }
+  body .class-list-print-root.writing-class-list .writing-page-context {
+    break-after: avoid-page;
+    margin: 1mm 0 2mm;
+  }
+  /* Keep a readable note grid for the four-note Arabic secondary EPC list. */
+  body .class-list-print-root.writing-class-list:not(.primary-class-list) .roster-table .col-name {
+    width: 30% !important;
+  }
+  body .class-list-print-root.writing-class-list:not(.primary-class-list) .roster-table thead .col-note {
+    width: auto !important;
+  }
+}

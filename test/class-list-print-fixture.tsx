@@ -47,7 +47,7 @@ window.fetch = async (input, init) => {
   }
   if (String(input).startsWith("/api/admin/classes/fixture/roster")) return Response.json({
     ...(params.has("primary") ? { school_cycle: "primary", mark_subjects: (arabicRoster ? (
-      params.has("epcSubjects") ? [
+      params.has("wideSubjects") ? Array.from({ length: 19 }, (_, i) => ({ code: `ar-wide-${i}`, label: `Matière ${i + 1}`, value: 10 })) : params.has("epcSubjects") ? [
         { code: "ar-letters", label: "Apprentissage des lettres", value: 10 },
         { code: "ar-chant", label: "Chants et dessin", value: 10 },
         { code: "ar-coran", label: "Coran (poème) et écriture", value: 10 },
@@ -62,10 +62,10 @@ window.fetch = async (input, init) => {
       id: row.code, name: row.label, shortName: classListSubjectShortName(row.label),
       denominator: arabicRoster ? 10 : ciPrimaryFrenchDenominator(params.get("level") || "CP1", row.code),
     })) } : {}),
-    class: { id: "fixture", label: arabicRoster ? (params.has("primary") ? "CP1 — Arabe" : "6ème — Arabe")
+    class: { id: "fixture", label: arabicRoster ? (params.has("primary") ? (params.get("level") || "CP1") + " — Arabe" : "6ème — Arabe")
       : params.has("primary") ? (params.get("level") || "CP1") + " Français" : "3e1",
       teaching_track: arabicRoster ? "arabic" : "french",
-      level: arabicRoster ? params.has("primary") ? "CP1" : "6ème" : params.has("primary") ? params.get("level") || "CP1" : "3e",
+      level: arabicRoster ? params.has("primary") ? (params.get("level") || "CP1") : "6ème" : params.has("primary") ? params.get("level") || "CP1" : "3e",
       academic_year: "2026-2027", education_type: "general_secondary" },
     academic_year: { label: "2026-2027" }, can_edit: !arabicRoster,
     can_edit_arabic_names: arabicRoster,

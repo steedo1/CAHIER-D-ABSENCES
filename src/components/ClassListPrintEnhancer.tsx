@@ -54,7 +54,7 @@ function applyPrintMutations(sheet: HTMLElement, mode: PrintMode): PrintMutation
   if (context) context.font = "700 12px Arial, Helvetica, sans-serif";
   sheet.querySelectorAll<HTMLElement>("tbody .col-name").forEach((cell) => {
     state.names.push({ cell, text: cell.textContent || "", fontSize: cell.style.getPropertyValue("--class-list-name-font-size") });
-    if (sheet.closest(".epc-dimbokro-class-list.arabic-class-list")) {
+    if (sheet.closest(".epc-dimbokro-class-list.arabic-class-list, .writing-class-list")) {
       // The EPC layout wraps full names instead of mutating or shrinking them.
       return;
     }
