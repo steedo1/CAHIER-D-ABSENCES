@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { FileText, GraduationCap, Search, School2 } from "lucide-react";
+import { FileText, Search, School2 } from "lucide-react";
 import { getSupabaseServiceClient } from "@/lib/supabaseAdmin";
 import {
   getFinanceAccessForCurrentUser,
@@ -17,7 +17,8 @@ import {
   type AdminStudentRow,
 } from "@/lib/admin-students-server";
 import { PrintButton } from "./PrintButton";
-import { categoryStatus, completeDebtorCharges, summarizeFinancialSituation, type FinancialCategory } from "@/lib/finance/financial-situation";
+import { StudentPortrait } from "./StudentPortrait";
+import { categoryStatus, completeDebtorCharges, optionalFeeCategoryIds, summarizeFinancialSituation, type FinancialCategory } from "@/lib/finance/financial-situation";
 
 export const dynamic = "force-dynamic";
 
@@ -88,36 +89,6 @@ function formatDate(value: string | null | undefined) {
 function fullName(student: AdminStudentRow | undefined | null) {
   if (!student) return "Élève inconnu";
   return student.full_name || student.matricule || "Élève sans nom";
-}
-
-function StudentPortrait({
-  student,
-  compact = false,
-}: {
-  student: AdminStudentRow | undefined;
-  compact?: boolean;
-}) {
-  const size = compact ? "h-12 w-10" : "h-36 w-28";
-
-  return student?.photo_url ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={student.photo_url}
-      alt={`Photo de ${fullName(student)}`}
-      className={`parent-notice-student-photo ${size} shrink-0 rounded-2xl border-4 border-white object-cover shadow-lg ring-1 ring-slate-300`}
-    />
-  ) : (
-    <div
-      className={`parent-notice-student-photo ${size} grid shrink-0 place-items-center rounded-2xl border-4 border-white bg-gradient-to-br from-slate-100 to-slate-200 shadow-lg ring-1 ring-slate-300`}
-      aria-label={`Photo non disponible pour ${fullName(student)}`}
-    >
-      <GraduationCap
-        className={
-          compact ? "h-5 w-5 text-slate-400" : "h-12 w-12 text-slate-400"
-        }
-      />
-    </div>
-  );
 }
 
 function normalize(input: string) {
@@ -202,6 +173,7 @@ function NoticeDocument({
   selectedAcademicYearCode,
   generatedAt,
   categories,
+  optionalIds,
 }: {
   group: StudentNoticeGroup;
   schoolName: string;
@@ -209,12 +181,13 @@ function NoticeDocument({
   selectedAcademicYearCode: string;
   generatedAt: Date;
   categories: FinancialCategory[];
+  optionalIds: ReadonlySet<string>;
 }) {
   const student = group.student;
   const cls = group.classRow;
   const logoUrl = String(institutionSettings.institution_logo_url || "").trim();
   const classLabel = student?.class_label || cls?.label || "—";
-  const summarizedCharges = summarizeFinancialSituation(group.charges, categories);
+  const summarizedCharges = summarizeFinancialSituation(group.charges, categories, "", optionalIds);
 
   return (
     <article className="parent-notice-card relative overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-sm">
@@ -394,6 +367,7 @@ function NoticeDocument({
                   <tr key={category.id}>
                     <td className="px-4 py-3 font-semibold text-slate-800">
                       {category.name}
+                      {category.optional && <span className="block text-[10px] font-medium text-slate-500">Facultatif{category.count ? ` · tarif ${formatMoney(category.tariff)}` : ""}</span>}
                     </td>
                     <td className="px-4 py-3 text-right text-slate-700">
                       {category.count ? formatMoney(category.expected) : "—"}
@@ -409,6 +383,11 @@ function NoticeDocument({
                 ))}
               </tbody>
             </table>
+            {summarizedCharges.some(category => category.optional && category.count > 0) && (
+              <p className="border-t border-slate-200 px-4 py-2 text-xs leading-snug text-slate-600">
+                Une option entre dans le total attendu dès son premier versement. Total indicatif avec les options : <strong>{formatMoney(summarizedCharges.reduce((sum, category) => sum + category.tariff, 0))}</strong>. Ce n'est pas le montant dû. Paiement absent ? Présentez votre reçu à la direction.
+              </p>
+            )}
           </section>
 
           <div className="parent-notice-message mt-8 space-y-5 text-[15px] leading-7 text-slate-800">
@@ -511,6 +490,7 @@ export default async function FinanceParentNoticesPage({
   if (categoryError) throw new Error(categoryError.message);
   const categories = (categoryData ?? []) as FinancialCategory[];
   const categoryNames = new Map(categories.map(category => [category.id, category.name]));
+  const optionalIds = optionalFeeCategoryIds(institutionId, categories);
 
   const balanceRows = classIds.length
     ? ((await fetchFinanceChargeBalancesByClasses({
@@ -532,7 +512,7 @@ export default async function FinanceParentNoticesPage({
   const qn = normalize(q);
 
   // Preserve the complete financial situation even when a search matches just one fee.
-  const noticeRows = situation === "all" ? balanceRows : completeDebtorCharges(balanceRows);
+  const noticeRows = situation === "all" ? balanceRows.filter(row => row.computed_status !== "cancelled") : completeDebtorCharges(balanceRows, optionalIds);
   const groupedByStudent = noticeRows.reduce<
     Record<string, StudentNoticeGroup>
   >((acc, row) => {
@@ -555,15 +535,15 @@ export default async function FinanceParentNoticesPage({
       };
     }
 
-    acc[row.student_id].expected += Number(row.net_amount || 0);
-    acc[row.student_id].paid += Number(row.paid_amount || 0);
-    acc[row.student_id].due += Math.max(0, Number(row.balance_due || 0));
     acc[row.student_id].charges.push(row);
 
     return acc;
   }, {});
 
-  const studentGroups = Object.values(groupedByStudent).filter(group => {
+  const studentGroups = Object.values(groupedByStudent).map(group => {
+    const summary = summarizeFinancialSituation(group.charges, categories, "", optionalIds);
+    return { ...group, expected: summary.reduce((sum, row) => sum + row.expected, 0), paid: summary.reduce((sum, row) => sum + row.paid, 0), due: summary.reduce((sum, row) => sum + row.due, 0) };
+  }).filter(group => {
     if (!qn) return true;
     return normalize([
       fullName(group.student), group.student?.matricule || "", group.student?.class_label || "",
@@ -966,6 +946,7 @@ export default async function FinanceParentNoticesPage({
             selectedAcademicYearCode={selectedAcademicYearCode}
             generatedAt={generatedAt}
             categories={categories}
+            optionalIds={optionalIds}
           />
         ))}
       </section>

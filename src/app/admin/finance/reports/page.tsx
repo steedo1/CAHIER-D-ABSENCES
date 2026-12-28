@@ -28,7 +28,7 @@ import {
   AcademicYearSelector,
   getFinanceAcademicYearContext,
 } from "../_shared/academic-year";
-import { completeDebtorCharges, summarizeFinancialSituation } from "@/lib/finance/financial-situation";
+import { activeFinancialCharges, completeDebtorCharges, optionalFeeCategoryIds, summarizeFinancialSituation } from "@/lib/finance/financial-situation";
 import FinanceReportsExports, {
   type FinanceReportExportPayload,
 } from "./FinanceReportsExports";
@@ -1541,6 +1541,11 @@ export default async function FinanceReportsPage({
     return matchesStudentFilters(student);
   });
 
+  // Financial presentation only: no unpaid and unactivated option creates a reported debt.
+  // Receipt allocations continue to use the untouched chargeMap above.
+  const optionalIds = optionalFeeCategoryIds(institutionId, feeCategoryRows);
+  balanceRows = activeFinancialCharges(balanceRows, optionalIds);
+
   studentRows = studentRows.filter((student) => matchesStudentFilters(student));
 
   const allocationsByReceipt = new Map<string, ReceiptAllocationRow[]>();
@@ -1800,7 +1805,7 @@ export default async function FinanceReportsPage({
     };
   }).filter((row) => row.count > 0 || row.amount > 0);
 
-  const feePerformanceByCategory = summarizeFinancialSituation(balanceRows, feeCategoryRows, selectedCategoryId)
+  const feePerformanceByCategory = summarizeFinancialSituation(balanceRows, feeCategoryRows, selectedCategoryId, optionalIds)
     .map(row => ({ ...row, rate: ratioPercent(row.paid, row.expected) }));
 
   // Annual balance detail: deliberately independent of the receipt date range.
@@ -2229,6 +2234,7 @@ export default async function FinanceReportsPage({
       />
 
       <FinanceReportsExports payload={exportPayload} view={selectedReportView} />
+      {optionalIds.size > 0 && <p className="text-sm text-slate-600">Kit livre et renforcement : frais facultatifs comptabilisés dans le montant attendu et le reste dû uniquement après un premier versement. Les encaissements restent inchangés.</p>}
 
       {selectedReportView === "overview" ? (
         <>
@@ -2484,7 +2490,7 @@ export default async function FinanceReportsPage({
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
                         <h2 className="text-lg font-black text-slate-900">{row.name}</h2>
-                        <div className="mt-1 text-sm text-slate-600">{row.count ? `${row.count} écriture${row.count > 1 ? "s" : ""} • Taux ${formatPercent(row.rate)}` : "Aucun frais enregistré"}</div>
+                        <div className="mt-1 text-sm text-slate-600">{row.count ? `${row.count} écriture${row.count > 1 ? "s" : ""} • Taux ${formatPercent(row.rate)}` : row.optional ? "Aucune option activée" : "Aucun frais enregistré"}</div>
                       </div>
                       <div className="rounded-full bg-amber-50 px-3 py-1.5 text-sm font-bold text-amber-800 ring-1 ring-amber-200">Reste {formatMoney(row.due)}</div>
                     </div>
