@@ -4,6 +4,10 @@ on:
     branches: [migration-render-test-20261021]
     paths:
       - 'src/lib/class-list-download.ts'
+      - 'src/lib/class-list-writing-layout.ts'
+      - 'src/app/class-list-print-tuning.css'
+      - 'test/class-list-writing-layout.test.mjs'
+      - 'test/primary-class-list-landscape.test.mjs'
       - 'src/app/admin/classes/liste/**'
       - 'src/components/ClassListPrintEnhancer.tsx'
       - 'test/class-list-unified-browser.test.mjs'
@@ -25,6 +29,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --import tsx --test test/class-list-download-pagination.test.mjs
+      - run: node --import tsx --test test/class-list-writing-layout.test.mjs test/grade-register-print.test.mjs test/admin-grade-register-pdf.test.mjs
       - run: npm run typecheck
       - run: npx playwright install --with-deps chromium
-      - run: node --import tsx --test test/class-list-unified-browser.test.mjs
+      - run: node --import tsx --test --test-concurrency=1 test/class-list-unified-browser.test.mjs test/primary-class-list-landscape.test.mjs

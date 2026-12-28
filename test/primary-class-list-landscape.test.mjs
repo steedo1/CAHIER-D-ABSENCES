@@ -162,3 +162,45 @@ test("EPC long name, logo and bilingual class/year header do not overlap in scre
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test("EPC CM2: 19 disciplines, 24 pupils, A4 landscape writing panels retain every pupil and subject", async () => {
+  const { server, url } = await startClassListFixture();
+  const browser = await playwright.chromium.launch(browserOptions).catch(async err => {
+    await new Promise(resolve => server.close(resolve)); throw err;
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1080, height: 900 } });
+    await page.goto(`${url}?epc=1&primary=1&arabic=1&wideSubjects=1&level=CM2&count=24`);
+    await page.getByRole("button", { name: "Liste de classe", exact: true }).waitFor();
+    const before = await page.evaluate(() => window.__printCalls);
+    await page.getByRole("button", { name: "Liste de classe", exact: true }).click();
+    await page.waitForFunction(prev => window.__printCalls > prev, before);
+    await page.emulateMedia({media:"print"});
+    const sheets = await page.locator(".class-list-sheet").evaluateAll(sheets => sheets.map(sheet => {
+      const table = sheet.querySelector("table");
+      const headers = [...table.querySelectorAll("thead .col-note")];
+      const rows = [...table.querySelectorAll("tbody tr")];
+      return { group: table.dataset.subjectGroup, subjects: headers.map(th => th.dataset.subjectId),
+        indices: rows.map(row => row.querySelector(".col-no").textContent),
+        names: rows.map(row => row.querySelector(".col-name").textContent.trim()),
+        minNoteWidth: Math.min(...headers.map(th => th.getBoundingClientRect().width)),
+        minRowHeight: Math.min(...rows.map(row => row.getBoundingClientRect().height)),
+        overflow: table.scrollWidth > table.clientWidth + 2 };
+    }));
+    assert.equal(sheets.length, 4);
+    assert.deepEqual(sheets.map(sheet => sheet.indices.length), [12, 12, 12, 12]);
+    assert.deepEqual(sheets[0].indices.concat(sheets[1].indices), Array.from({length:24}, (_, i) => String(i + 1)));
+    assert.deepEqual(sheets[0].names.concat(sheets[1].names), sheets[2].names.concat(sheets[3].names));
+    assert.deepEqual(sheets[0].subjects.concat(sheets[2].subjects), Array.from({length:19}, (_, i) => "ar-wide-" + i));
+    assert.ok(sheets.every(sheet => sheet.minNoteWidth >= 40 && sheet.minRowHeight >= 26 && !sheet.overflow));
+    assert.match(sheets[0].names[0], /فاطمة كوني/);
+    const geometry = await page.locator(".class-list-sheet").evaluateAll(nodes => nodes.map(n => ({heightMm:n.getBoundingClientRect().height * 25.4 / 96, tableMm:n.querySelector("table").getBoundingClientRect().height * 25.4 / 96, rowMm:n.querySelector("tbody tr").getBoundingClientRect().height * 25.4 / 96, widthMm:n.getBoundingClientRect().width * 25.4 / 96})));
+    const { pages, boxes } = await pdfDetails(await page.pdf({ preferCSSPageSize: true, printBackground: true }));
+    assert.equal(pages.length, 4, "four populated pages, no orphan footer: " + JSON.stringify({geometry, contents:pages.map(p => p.text.slice(0,200)), ends:pages.map(p => p.text.slice(-150)), boxes}));
+    assert.ok(boxes.slice(0,4).every(box => box.width > box.height));
+    await page.close();
+  } finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});

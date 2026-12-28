@@ -192,11 +192,11 @@ export function buildAdminRegisterPdf(input: AdminRegisterPdfInput): Promise<Buf
           } else {
             while (rowIndex < students.length) {
               const student = students[rowIndex];
-              doc.font("school").fontSize(9);
+              doc.font("school").fontSize(10);
               const nameHeight = doc.heightOfString(student.full_name, {
                 width: widths[2] - 10,
               });
-              const rh = Math.max(15, Math.ceil(nameHeight + 6));
+              const rh = Math.max(20, Math.ceil(nameHeight + 6));
               if (y + rh > bottom) break;
               let px = margin;
               const vals = [
@@ -212,7 +212,7 @@ export function buildAdminRegisterPdf(input: AdminRegisterPdfInput): Promise<Buf
                   .fillAndStroke(c === widths.length - 1 ? "#eff6ff" : rowIndex % 2 ? "#f8fafc" : "#ffffff", "#cbd5e1")
                   .restore();
                 cell(v, px, y, widths[c], rh, {
-                  size: c === 2 ? 9 : 8.5,
+                  size: 10,
                   align: c === 2 ? "left" : "center",
                 });
                 px += widths[c];
