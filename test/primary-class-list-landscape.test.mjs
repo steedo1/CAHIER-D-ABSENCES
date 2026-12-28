@@ -194,8 +194,9 @@ test("EPC CM2: 19 disciplines, 24 pupils, A4 landscape writing panels retain eve
     assert.deepEqual(sheets[0].subjects.concat(sheets[2].subjects), Array.from({length:19}, (_, i) => "ar-wide-" + i));
     assert.ok(sheets.every(sheet => sheet.minNoteWidth >= 40 && sheet.minRowHeight >= 26 && !sheet.overflow));
     assert.match(sheets[0].names[0], /فاطمة كوني/);
+    const geometry = await page.locator(".class-list-sheet").evaluateAll(nodes => nodes.map(n => ({heightMm:n.getBoundingClientRect().height * 25.4 / 96, tableMm:n.querySelector("table").getBoundingClientRect().height * 25.4 / 96, rowMm:n.querySelector("tbody tr").getBoundingClientRect().height * 25.4 / 96, widthMm:n.getBoundingClientRect().width * 25.4 / 96})));
     const { pages, boxes } = await pdfDetails(await page.pdf({ preferCSSPageSize: true, printBackground: true }));
-    assert.equal(pages.length, 4, "four populated pages, no orphan footer");
+    assert.equal(pages.length, 4, "four populated pages, no orphan footer: " + JSON.stringify({geometry, contents:pages.map(p => p.text.slice(0,200)), ends:pages.map(p => p.text.slice(-150)), boxes}));
     assert.ok(boxes.slice(0,4).every(box => box.width > box.height));
     await page.close();
   } finally {

@@ -2326,8 +2326,8 @@ export default function ClassListPrintPage() {
             </div>}
 
             {writingList && (pageIndex > 0 || subjectGroups.length > 1) && <div className="writing-page-context">
-              {data.institution.name} — {printClassLabel} — {academicYearLabel}
-              {subjectGroups.length > 1 && <> — {arabicList ? "المجموعة (Volet)" : "Volet"} {groupIndex + 1}/{subjectGroups.length}</>}
+              {pageIndex > 0 && <>{data.institution.name} — {printClassLabel} — {academicYearLabel}{subjectGroups.length > 1 ? " — " : ""}</>}
+              {subjectGroups.length > 1 && <>{arabicList ? "المجموعة (Volet)" : "Volet"} {groupIndex + 1}/{subjectGroups.length}</>}
             </div>}
             <div className="class-list-roster-region">
               {data.institution.logo_url ? (

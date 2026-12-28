@@ -406,3 +406,17 @@
     width: auto !important;
   }
 }
+
+@media print {
+  /* The first page already has complete school metadata. Compact its header,
+     not the writing cells, so a long institutional name cannot orphan rows. */
+  body .class-list-print-root.writing-class-list .official-header { row-gap: 1mm !important; margin-bottom: 1mm !important; }
+  body .class-list-print-root.writing-class-list .school-name { font-size: 11pt !important; line-height: 1.12 !important; }
+  body .class-list-print-root.writing-class-list .school-meta,
+  body .class-list-print-root.writing-class-list .right-meta,
+  body .class-list-print-root.writing-class-list .staff-line { font-size: 9pt !important; line-height: 1.15 !important; }
+  body .class-list-print-root.writing-class-list .staff-line { margin: 1mm 0 !important; padding: .5mm 1mm !important; }
+  body .class-list-print-root.writing-class-list .list-title { font-size: 12pt !important; line-height: 1.1 !important; padding: .6mm 2mm !important; }
+  body .class-list-print-root.writing-class-list .sheet-footer { margin-top: 1.5mm !important; padding-top: .6mm !important; font-size: 8.5pt !important; }
+  body .class-list-print-root.writing-class-list .writing-page-context { margin: .5mm 0 1mm; font-size: 9pt; }
+}
