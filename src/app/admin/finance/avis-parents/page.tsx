@@ -17,6 +17,7 @@ import {
   type AdminStudentRow,
 } from "@/lib/admin-students-server";
 import { PrintButton } from "./PrintButton";
+import { categoryStatus, completeDebtorCharges, summarizeFinancialSituation, type FinancialCategory } from "@/lib/finance/financial-situation";
 
 export const dynamic = "force-dynamic";
 
@@ -73,13 +74,6 @@ type StudentNoticeGroup = {
   charges: ChargeBalanceRow[];
 };
 
-type NoticeCategorySummary = {
-  label: string;
-  expected: number;
-  paid: number;
-  due: number;
-};
-
 function formatMoney(value: number | string) {
   return `${Number(value || 0).toLocaleString("fr-FR")} F`;
 }
@@ -131,73 +125,6 @@ function normalize(input: string) {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
-}
-
-function getNoticeMainCategory(label: string) {
-  const normalized = normalize(label);
-
-  if (normalized.includes("internat") || normalized.includes("pension")) {
-    return "Internat";
-  }
-
-  if (normalized.includes("renforcement")) {
-    return "Cours de renforcement";
-  }
-
-  if (
-    normalized.includes("kit") ||
-    normalized.includes("livre") ||
-    normalized.includes("cahier")
-  ) {
-    return "Kit livre";
-  }
-
-  if (
-    normalized.includes("scolar") ||
-    normalized.includes("ecolage") ||
-    normalized.includes("inscription") ||
-    normalized.includes("frais generaux")
-  ) {
-    return "Scolarité";
-  }
-
-  return "Autres frais";
-}
-
-function summarizeNoticeCharges(charges: ChargeBalanceRow[]) {
-  const map = new Map<string, NoticeCategorySummary>();
-
-  for (const charge of charges) {
-    const label = getNoticeMainCategory(charge.label);
-    const current = map.get(label) ?? {
-      label,
-      expected: 0,
-      paid: 0,
-      due: 0,
-    };
-
-    current.expected += Number(charge.net_amount || 0);
-    current.paid += Number(charge.paid_amount || 0);
-    current.due += Number(charge.balance_due || 0);
-    map.set(label, current);
-  }
-
-  const order = [
-    "Scolarité",
-    "Internat",
-    "Kit livre",
-    "Cours de renforcement",
-    "Autres frais",
-  ];
-
-  return Array.from(map.values()).sort((a, b) => {
-    const ia = order.indexOf(a.label);
-    const ib = order.indexOf(b.label);
-    if (ia !== -1 || ib !== -1) {
-      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
-    }
-    return a.label.localeCompare(b.label, "fr");
-  });
 }
 
 function pickInstitutionName(row: any): string {
@@ -274,18 +201,20 @@ function NoticeDocument({
   institutionSettings,
   selectedAcademicYearCode,
   generatedAt,
+  categories,
 }: {
   group: StudentNoticeGroup;
   schoolName: string;
   institutionSettings: InstitutionSettings;
   selectedAcademicYearCode: string;
   generatedAt: Date;
+  categories: FinancialCategory[];
 }) {
   const student = group.student;
   const cls = group.classRow;
   const logoUrl = String(institutionSettings.institution_logo_url || "").trim();
   const classLabel = student?.class_label || cls?.label || "—";
-  const summarizedCharges = summarizeNoticeCharges(group.charges);
+  const summarizedCharges = summarizeFinancialSituation(group.charges, categories);
 
   return (
     <article className="parent-notice-card relative overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-sm">
@@ -372,8 +301,9 @@ function NoticeDocument({
             <p>Madame, Monsieur,</p>
 
             <p>
-              Nous vous informons que la situation financière de votre enfant
-              présente un solde restant dû.
+              {group.due > 0
+                ? "Nous vous informons que la situation financière de votre enfant présente un solde restant dû."
+                : "Nous vous informons que les frais enregistrés pour votre enfant sont entièrement soldés."}
             </p>
           </div>
 
@@ -456,23 +386,25 @@ function NoticeDocument({
                   <th className="px-4 py-3 text-right">Attendu</th>
                   <th className="px-4 py-3 text-right">Payé</th>
                   <th className="px-4 py-3 text-right">Reste</th>
+                  <th className="px-4 py-3 text-left">Statut</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {summarizedCharges.map((category) => (
-                  <tr key={category.label}>
+                  <tr key={category.id}>
                     <td className="px-4 py-3 font-semibold text-slate-800">
-                      {category.label}
+                      {category.name}
                     </td>
                     <td className="px-4 py-3 text-right text-slate-700">
-                      {formatMoney(category.expected)}
+                      {category.count ? formatMoney(category.expected) : "—"}
                     </td>
                     <td className="px-4 py-3 text-right text-slate-700">
-                      {formatMoney(category.paid)}
+                      {category.count ? formatMoney(category.paid) : "—"}
                     </td>
                     <td className="px-4 py-3 text-right font-black text-rose-700">
-                      {formatMoney(category.due)}
+                      {category.count ? formatMoney(category.due) : "—"}
                     </td>
+                    <td className="px-4 py-3 font-semibold text-slate-700">{categoryStatus(category)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -481,8 +413,9 @@ function NoticeDocument({
 
           <div className="parent-notice-message mt-8 space-y-5 text-[15px] leading-7 text-slate-800">
             <p>
-              Nous vous prions de bien vouloir vous rapprocher du service
-              comptabilité pour régularisation.
+              {group.due > 0
+                ? "Nous vous prions de bien vouloir vous rapprocher du service comptabilité pour régularisation."
+                : "Nous vous remercions pour la régularisation des frais enregistrés."}
             </p>
           </div>
 
@@ -512,6 +445,7 @@ export default async function FinanceParentNoticesPage({
     q?: string;
     class_id?: string;
     academic_year?: string;
+    situation?: string;
   }>;
 }) {
   const access = await getFinanceAccessForCurrentUser();
@@ -522,6 +456,7 @@ export default async function FinanceParentNoticesPage({
 
   const params = searchParams ? await searchParams : undefined;
   const q = String(params?.q || "").trim();
+  const situation = params?.situation === "all" ? "all" : "outstanding";
   const requestedClassId = String(params?.class_id || "").trim();
   const requestedAcademicYear = String(params?.academic_year || "").trim();
 
@@ -572,11 +507,16 @@ export default async function FinanceParentNoticesPage({
     : [];
   const classIds = selectedClassId ? [selectedClassId] : [];
 
+  const { data: categoryData, error: categoryError } = await admin.schema("finance").from("fee_categories").select("id,name,is_active").eq("school_id", institutionId);
+  if (categoryError) throw new Error(categoryError.message);
+  const categories = (categoryData ?? []) as FinancialCategory[];
+  const categoryNames = new Map(categories.map(category => [category.id, category.name]));
+
   const balanceRows = classIds.length
     ? ((await fetchFinanceChargeBalancesByClasses({
         institutionIds: [institutionId],
         classIds,
-        onlyOpen: true,
+        onlyOpen: false,
         orderByDueDate: true,
       })) as ChargeBalanceRow[])
     : [];
@@ -591,32 +531,9 @@ export default async function FinanceParentNoticesPage({
   const studentMap = new Map(studentRows.map((s) => [s.id, s]));
   const qn = normalize(q);
 
-  const filteredRows = balanceRows.filter((row) => {
-    const student = studentMap.get(row.student_id);
-    const cls = row.class_id
-      ? classMap.get(row.class_id)
-      : student?.class_id
-        ? classMap.get(student.class_id)
-        : null;
-
-    if (!qn) return true;
-
-    const haystack = normalize(
-      [
-        fullName(student),
-        student?.matricule || "",
-        student?.class_label || "",
-        cls?.label || "",
-        cls?.level || "",
-        cls?.academic_year || "",
-        row.label || "",
-      ].join(" "),
-    );
-
-    return haystack.includes(qn);
-  });
-
-  const groupedByStudent = filteredRows.reduce<
+  // Preserve the complete financial situation even when a search matches just one fee.
+  const noticeRows = situation === "all" ? balanceRows : completeDebtorCharges(balanceRows);
+  const groupedByStudent = noticeRows.reduce<
     Record<string, StudentNoticeGroup>
   >((acc, row) => {
     const student = studentMap.get(row.student_id);
@@ -640,13 +557,20 @@ export default async function FinanceParentNoticesPage({
 
     acc[row.student_id].expected += Number(row.net_amount || 0);
     acc[row.student_id].paid += Number(row.paid_amount || 0);
-    acc[row.student_id].due += Number(row.balance_due || 0);
+    acc[row.student_id].due += Math.max(0, Number(row.balance_due || 0));
     acc[row.student_id].charges.push(row);
 
     return acc;
   }, {});
 
-  const studentGroups = Object.values(groupedByStudent).sort((a, b) => {
+  const studentGroups = Object.values(groupedByStudent).filter(group => {
+    if (!qn) return true;
+    return normalize([
+      fullName(group.student), group.student?.matricule || "", group.student?.class_label || "",
+      group.classRow?.label || "", group.classRow?.level || "",
+      ...group.charges.flatMap(charge => [charge.label, categoryNames.get(charge.fee_category_id) || ""]),
+    ].join(" ")).includes(qn);
+  }).sort((a, b) => {
     const classA = a.student?.class_label || a.classRow?.label || "";
     const classB = b.student?.class_label || b.classRow?.label || "";
     if (classA !== classB) return classA.localeCompare(classB, "fr");
@@ -902,14 +826,14 @@ export default async function FinanceParentNoticesPage({
           academicYears={academicYears}
           selectedAcademicYearCode={selectedAcademicYearCode}
           currentPath="/admin/finance/avis-parents"
-          hiddenParams={{ q, class_id: selectedClassId }}
+          hiddenParams={{ q, class_id: selectedClassId, situation }}
         />
       </div>
 
       <section className="no-print rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
         <form
           method="GET"
-          className="grid gap-3 lg:grid-cols-[1fr_280px_auto_auto]"
+          className="grid gap-3 lg:grid-cols-[1fr_220px_200px_auto_auto]"
         >
           <input
             type="hidden"
@@ -941,6 +865,10 @@ export default async function FinanceParentNoticesPage({
             ))}
           </select>
 
+          <select name="situation" defaultValue={situation} aria-label="Situation financière" className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-800">
+            <option value="outstanding">Solde restant dû</option>
+            <option value="all">Toutes les situations</option>
+          </select>
           <button className="inline-flex items-center justify-center rounded-2xl bg-slate-900 px-4 py-3 text-sm font-bold text-white hover:bg-slate-800">
             Filtrer
           </button>
@@ -1037,6 +965,7 @@ export default async function FinanceParentNoticesPage({
             institutionSettings={institutionSettings}
             selectedAcademicYearCode={selectedAcademicYearCode}
             generatedAt={generatedAt}
+            categories={categories}
           />
         ))}
       </section>

@@ -28,6 +28,7 @@ import {
   AcademicYearSelector,
   getFinanceAcademicYearContext,
 } from "../_shared/academic-year";
+import { completeDebtorCharges, summarizeFinancialSituation } from "@/lib/finance/financial-situation";
 import FinanceReportsExports, {
   type FinanceReportExportPayload,
 } from "./FinanceReportsExports";
@@ -505,6 +506,7 @@ async function fetchAllChargeBalancesForReports({
 
       const { data, error } = await query
         .order("due_date", { ascending: true, nullsFirst: false })
+        .order("id", { ascending: true })
         .range(from, to);
 
       if (error) {
@@ -999,12 +1001,12 @@ function DebtDetailTable({ rows }: { rows: DebtDetailSummary[] }) {
     <div className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
       <div className="flex items-center gap-2 text-sm font-black uppercase tracking-[0.16em] text-slate-700">
         <Receipt className="h-4 w-4 text-amber-600" />
-        Détail des dettes par élève, catégorie et classe
+        Situation complète des élèves débiteurs par catégorie et sous-rubrique
       </div>
 
       {rows.length === 0 ? (
         <div className="mt-5 rounded-3xl border border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center text-sm text-slate-600">
-          Aucune dette détaillée à afficher.
+          Aucun élève débiteur pour ces filtres.
         </div>
       ) : (
         <div className="mt-5 max-h-[680px] overflow-auto rounded-3xl border border-slate-200">
@@ -1015,7 +1017,10 @@ function DebtDetailTable({ rows }: { rows: DebtDetailSummary[] }) {
                 <th className="px-4 py-3 text-left">Élève</th>
                 <th className="px-4 py-3 text-left">Catégorie</th>
                 <th className="px-4 py-3 text-left">Sous-rubrique</th>
-                <th className="px-4 py-3 text-right">Dette</th>
+                <th className="px-4 py-3 text-right">Attendu</th>
+                <th className="px-4 py-3 text-right">Payé</th>
+                <th className="px-4 py-3 text-right">Reste</th>
+                <th className="px-4 py-3 text-left">Statut</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -1028,7 +1033,10 @@ function DebtDetailTable({ rows }: { rows: DebtDetailSummary[] }) {
                   </td>
                   <td className="px-4 py-3 text-slate-700">{row.category}</td>
                   <td className="px-4 py-3 text-slate-700">{row.subRubric}</td>
+                  <td className="px-4 py-3 text-right">{formatMoney(row.expected)}</td>
+                  <td className="px-4 py-3 text-right text-emerald-700">{formatMoney(row.paid)}</td>
                   <td className="px-4 py-3 text-right font-black text-amber-700">{formatMoney(row.due)}</td>
+                  <td className="px-4 py-3 text-slate-700">{row.status}</td>
                 </tr>
               ))}
             </tbody>
@@ -1792,27 +1800,23 @@ export default async function FinanceReportsPage({
     };
   }).filter((row) => row.count > 0 || row.amount > 0);
 
-  const feePerformanceByCategory = feeCategoryRows
-    .map((cat) => {
-      const items = balanceRows.filter((row) => row.fee_category_id === cat.id);
-      const expected = items.reduce((sum, row) => sum + toNumber(row.net_amount), 0);
-      const paid = items.reduce((sum, row) => sum + toNumber(row.paid_amount), 0);
-      const due = items.reduce(
-        (sum, row) => sum + Math.max(0, toNumber(row.balance_due)),
-        0,
-      );
-      return {
-        id: cat.id,
-        name: cat.name,
-        count: items.length,
-        expected,
-        paid,
-        due,
-        rate: ratioPercent(paid, expected),
-      };
-    })
-    .filter((x) => x.count > 0 || x.expected > 0)
-    .sort((a, b) => b.due - a.due || b.expected - a.expected);
+  const feePerformanceByCategory = summarizeFinancialSituation(balanceRows, feeCategoryRows, selectedCategoryId)
+    .map(row => ({ ...row, rate: ratioPercent(row.paid, row.expected) }));
+
+  // Annual balance detail: deliberately independent of the receipt date range.
+  const annualSubRubricMap = new Map<string, { category: string; subRubric: string; expected: number; paid: number; due: number; count: number }>();
+  for (const charge of balanceRows) {
+    const category = feeCategoryMap.get(charge.fee_category_id)?.name || "Catégorie à compléter";
+    const subRubric = charge.label || "Sous-rubrique à compléter";
+    const key = JSON.stringify([charge.fee_category_id, subRubric]);
+    const row = annualSubRubricMap.get(key) ?? { category, subRubric, expected: 0, paid: 0, due: 0, count: 0 };
+    row.expected += toNumber(charge.net_amount);
+    row.paid += toNumber(charge.paid_amount);
+    row.due += Math.max(0, toNumber(charge.balance_due));
+    row.count++;
+    annualSubRubricMap.set(key, row);
+  }
+  const annualSubRubrics = [...annualSubRubricMap.values()].sort((a,b) => a.category.localeCompare(b.category,"fr") || a.subRubric.localeCompare(b.subRubric,"fr"));
 
   const schedulesByCategory = feeCategoryRows
     .map((cat) => {
@@ -1919,8 +1923,7 @@ export default async function FinanceReportsPage({
         a.fullName.localeCompare(b.fullName, "fr"),
     );
 
-  const debtDetailsByStudentCategory = balanceRows
-    .filter((row) => Math.max(0, toNumber(row.balance_due)) > 0)
+  const debtDetailsByStudentCategory = completeDebtorCharges(balanceRows)
     .map((row): DebtDetailSummary => {
       const student = studentMap.get(row.student_id);
       const cls = row.class_id ? classMap.get(row.class_id) : null;
@@ -2013,7 +2016,7 @@ export default async function FinanceReportsPage({
         hint: `${balanceRows.length} ligne${balanceRows.length > 1 ? "s" : ""} de frais`,
       },
       {
-        label: "Total encaissé",
+        label: "Encaissements de la période",
         value: formatFullMoney(totalReceiptsAmount),
         hint: `${receiptSummaryRows.length} reçu${receiptSummaryRows.length > 1 ? "s" : ""} validé${receiptSummaryRows.length > 1 ? "s" : ""}`,
       },
@@ -2051,6 +2054,7 @@ export default async function FinanceReportsPage({
       due: row.due,
       rate: row.rate,
     })),
+    annualSubRubrics,
     expenseCategories: expensesByCategory.map((row) => ({
       name: row.name,
       count: row.count,
@@ -2245,7 +2249,7 @@ export default async function FinanceReportsPage({
             />
             <StatCard
               icon={<Receipt className="h-5 w-5" />}
-              label="Total encaissé"
+              label="Encaissements de la période"
               value={formatMoney(totalReceiptsAmount)}
               hint={`${receiptSummaryRows.length} reçu${receiptSummaryRows.length > 1 ? "s" : ""} validé${receiptSummaryRows.length > 1 ? "s" : ""}`}
               tone="emerald"
@@ -2306,7 +2310,7 @@ export default async function FinanceReportsPage({
                         <div>
                           <h2 className="text-lg font-black text-slate-900">{row.name}</h2>
                           <div className="mt-1 text-sm text-slate-600">
-                            {row.count} écriture{row.count > 1 ? "s" : ""} • Taux {formatPercent(row.rate)}
+                            {row.count ? `${row.count} écriture${row.count > 1 ? "s" : ""} • Taux ${formatPercent(row.rate)}` : "Aucun frais enregistré"}
                           </div>
                         </div>
                         <div className="rounded-full bg-amber-50 px-3 py-1.5 text-sm font-bold text-amber-800 ring-1 ring-amber-200">
@@ -2446,7 +2450,26 @@ export default async function FinanceReportsPage({
       {selectedReportView === "categories" ? (
         <>
           <CategorySubRubricTable rows={paymentByCategorySubRubric} />
-
+          <section className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="font-black text-slate-800">Situation annuelle par catégorie et sous-rubrique</h2>
+            <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200">
+              <table className="min-w-full text-sm">
+                <thead className="bg-slate-100 text-left text-xs font-bold text-slate-700">
+                  <tr>{["Catégorie", "Sous-rubrique", "Attendu", "Payé", "Reste"].map(label => <th key={label} className="px-4 py-3">{label}</th>)}</tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {annualSubRubrics.map((row,index) => <tr key={index}>
+                    <td className="px-4 py-3 font-semibold">{row.category}</td>
+                    <td className="px-4 py-3">{row.subRubric}</td>
+                    <td className="px-4 py-3 text-right">{formatMoney(row.expected)}</td>
+                    <td className="px-4 py-3 text-right text-emerald-700">{formatMoney(row.paid)}</td>
+                    <td className="px-4 py-3 text-right text-amber-700">{formatMoney(row.due)}</td>
+                  </tr>)}
+                  {annualSubRubrics.length === 0 && <tr><td colSpan={5} className="px-4 py-5 text-center text-slate-500">Aucun frais enregistré pour ces filtres.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
           <section className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center gap-2 text-sm font-black uppercase tracking-[0.16em] text-slate-700">
               <Layers3 className="h-4 w-4 text-emerald-600" />
@@ -2461,7 +2484,7 @@ export default async function FinanceReportsPage({
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
                         <h2 className="text-lg font-black text-slate-900">{row.name}</h2>
-                        <div className="mt-1 text-sm text-slate-600">{row.count} écriture{row.count > 1 ? "s" : ""} • Taux {formatPercent(row.rate)}</div>
+                        <div className="mt-1 text-sm text-slate-600">{row.count ? `${row.count} écriture${row.count > 1 ? "s" : ""} • Taux ${formatPercent(row.rate)}` : "Aucun frais enregistré"}</div>
                       </div>
                       <div className="rounded-full bg-amber-50 px-3 py-1.5 text-sm font-bold text-amber-800 ring-1 ring-amber-200">Reste {formatMoney(row.due)}</div>
                     </div>

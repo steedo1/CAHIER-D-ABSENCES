@@ -131,6 +131,7 @@ export type FinanceReportExportPayload = {
   generatedAt: string;
   summary: FinanceReportSummaryItem[];
   categories: FinanceReportCategoryItem[];
+  annualSubRubrics?: Array<{ category: string; subRubric: string; expected: number; paid: number; due: number; count: number }>;
   expenseCategories: FinanceReportExpenseCategoryItem[];
   classes: FinanceReportClassItem[];
   statuses: FinanceReportStatusItem[];
@@ -281,10 +282,16 @@ function buildSections(payload: FinanceReportExportPayload, view: FinanceReportE
         (row) => [row.category, row.subRubric, formatMoney(row.amount), row.count, row.studentCount],
       )}
       ${buildTable(
+        "Situation annuelle par catégorie et sous-rubrique",
+        ["Catégorie", "Sous-rubrique", "Attendu", "Payé", "Reste"],
+        payload.annualSubRubrics ?? [],
+        (row) => [row.category, row.subRubric, formatMoney(row.expected), formatMoney(row.paid), formatMoney(row.due)],
+      )}
+      ${buildTable(
         "Recouvrement annuel par catégorie de frais",
-        ["Catégorie", "Écritures", "Attendu", "Encaissé", "Reste", "Taux"],
+        ["Catégorie", "Écritures", "Attendu", "Payé", "Reste", "Taux"],
         payload.categories,
-        (row) => [row.name, row.count, formatMoney(row.expected), formatMoney(row.paid), formatMoney(row.due), formatPercent(row.rate)],
+        (row) => [row.name, row.count, formatMoney(row.expected), formatMoney(row.paid), formatMoney(row.due), row.count ? formatPercent(row.rate) : "Aucun frais"],
       )}
       ${buildTable(
         "Encaissements par niveau",
@@ -310,8 +317,8 @@ function buildSections(payload: FinanceReportExportPayload, view: FinanceReportE
         (row) => [row.matricule, row.fullName, row.classLabel, formatMoney(row.expected), formatMoney(row.paid), formatMoney(row.due), row.status],
       )}
       ${buildTable(
-        "Dettes par élève, catégorie et classe",
-        ["Classe", "Matricule", "Élève", "Catégorie", "Sous-rubrique", "Attendu", "Encaissé", "Dette", "Échéance", "Statut"],
+        "Situation complète des élèves débiteurs par catégorie et sous-rubrique",
+        ["Classe", "Matricule", "Élève", "Catégorie", "Sous-rubrique", "Attendu", "Payé", "Reste", "Échéance", "Statut"],
         payload.debtDetails,
         (row) => [row.classLabel, row.matricule, row.fullName, row.category, row.subRubric, formatMoney(row.expected), formatMoney(row.paid), formatMoney(row.due), row.dueDate, row.status],
       )}
@@ -355,7 +362,7 @@ function buildSections(payload: FinanceReportExportPayload, view: FinanceReportE
       "Recouvrement par catégorie de frais",
       ["Catégorie", "Écritures", "Attendu", "Encaissé", "Reste", "Taux"],
       payload.categories,
-      (row) => [row.name, row.count, formatMoney(row.expected), formatMoney(row.paid), formatMoney(row.due), formatPercent(row.rate)],
+      (row) => [row.name, row.count, formatMoney(row.expected), formatMoney(row.paid), formatMoney(row.due), row.count ? formatPercent(row.rate) : "Aucun frais"],
     )}
     ${buildTable(
       "Recouvrement par classe",
