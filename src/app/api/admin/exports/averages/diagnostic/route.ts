@@ -14,7 +14,7 @@ type Issue = {
   matricule: string;
   code: string;
   detail: string;
-  severity: "blocking";
+  severity: "blocking" | "warning";
 };
 
 function clean(value: unknown): string {
@@ -104,8 +104,8 @@ export async function GET(req: NextRequest) {
   let boys = 0;
   let unknown = 0;
 
-  const issue = (className: string, studentName: string, matricule: string, code: string, detail: string) => {
-    issues.push({ className, studentName, matricule, code, detail, severity: "blocking" });
+  const issue = (className: string, studentName: string, matricule: string, code: string, detail: string, severity: Issue["severity"] = "blocking") => {
+    issues.push({ className, studentName, matricule, code, detail, severity });
   };
 
   for (const enrollment of enrollments) {
@@ -117,7 +117,7 @@ export async function GET(req: NextRequest) {
     const mat = clean(student.matricule);
     const gender = normalizeDespsGender(student.gender);
     if (!fullName) issue(cls, name, mat, "IDENTITE_ABSENTE", "Nom et prénoms absents");
-    if (!mat) issue(cls, name, mat, "MATRICULE_ABSENT", "Matricule national non renseigné");
+    if (!mat) issue(cls, name, mat, "MATRICULE_ABSENT", "Matricule national non renseigné", "warning");
     if (!gender) {
       unknown += 1;
       issue(cls, name, mat, "SEXE_INCONNU", "Sexe absent ou non reconnu");
@@ -172,7 +172,8 @@ export async function GET(req: NextRequest) {
     girls,
     boys,
     unknown,
-    blockingCount: issues.length,
+    blockingCount: issues.filter(item => item.severity === "blocking").length,
+    warningCount: issues.filter(item => item.severity === "warning").length,
     byCode,
     issues,
     alerts,

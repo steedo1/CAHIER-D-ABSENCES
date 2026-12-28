@@ -15,7 +15,7 @@ type DiagnosticIssue = {
   matricule: string;
   code: string;
   detail: string;
-  severity: "blocking";
+  severity: "blocking" | "warning";
 };
 
 type DiagnosticReport = {
@@ -28,6 +28,7 @@ type DiagnosticReport = {
   boys: number;
   unknown: number;
   blockingCount: number;
+  warningCount: number;
   byCode: Record<string, number>;
   issues: DiagnosticIssue[];
   alerts: string[];
@@ -306,6 +307,9 @@ export default function OfficialExportForm({
             <strong className={diagnosticReport.blockingCount ? "text-rose-700" : "text-emerald-700"}>
               {diagnosticReport.blockingCount} anomalies bloquantes
             </strong>
+            {diagnosticReport.warningCount > 0 && (
+              <span className="ml-1 font-bold text-amber-700">{diagnosticReport.warningCount} avertissement(s)</span>
+            )}
           </p>
           <p className="mt-1">Sexes déclarés : {diagnosticReport.girls} F / {diagnosticReport.boys} M / {diagnosticReport.unknown} inconnus.</p>
           {diagnosticReport.alerts.map((alert, i) => (
@@ -316,7 +320,7 @@ export default function OfficialExportForm({
               <ul className="mt-3 max-h-44 space-y-1 overflow-auto">
                 {diagnosticReport.issues.slice(0, 15).map((item, i) => (
                   <li key={i} className="rounded-lg bg-white p-2">
-                    <strong>{item.className}</strong> — {item.studentName} ({item.matricule || "sans matricule"}) : {item.detail}
+                    <strong>{item.className}</strong> — {item.studentName} ({item.matricule || "sans matricule"}) : {item.detail} {item.severity === "warning" ? "(avertissement)" : "(bloquant)"}
                   </li>
                 ))}
               </ul>
