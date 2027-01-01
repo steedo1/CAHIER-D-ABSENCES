@@ -153,3 +153,36 @@ test("CI primary observations follow the booklet, normalize scales and preserve 
   assert.match(html, /Bonne progression/);
   assert.match(html, /Avis de l’enseignant/);
 });
+
+test("EPC Arabic translations use the actual bulletin API across CP1, CP2, CM1 and CM2, not the typography flag", async () => {
+  const examples = [
+    ["CP1", "الإملاء", "Dictée"],
+    ["CP1", "الحساب", "Calcul"],
+    ["CP2", "الخط", "Calligraphie"],
+    ["CM1", "حفظ القرآن", "Mémorisation du Saint Coran"],
+    ["CM2", "الصرف", "Morphologie arabe"],
+  ];
+  for (const [level, name, frenchLabel] of examples) {
+    const db = setup(level);
+    db.tables.institutions[0].code = "E020684";
+    db.tables.institutions[0].code_unique = "E020684";
+    const subject = db.tables.subjects[1];
+    subject.name = name;
+    const row = db.tables.institution_subjects[1];
+    row.custom_name = name;
+    row.subjects.name = name;
+    const result = await report(db, "DEC");
+    const model = result.specialized.documents[0].document;
+    assert.equal(model.school.code, "E020684");
+    assert.ok(model.arabic.subjects.some(row => row.name === name));
+    if (level.startsWith("CP")) assert.equal(model.arabic.formatNativeArabicSubjectNames, false);
+    const before = structuredClone(model);
+    const Bulletin = db.admin("src/components/bulletins/FrancoArabicBulletin.tsx").default;
+    for (const variant of ["arabic", "combined"]) {
+      const html = renderToStaticMarkup(React.createElement(Bulletin, {model, variant}));
+      assert.ok(html.includes('class="nativeFrenchLabel">(' + frenchLabel + ')</bdi>'), level + " " + variant + ": " + name);
+      assert.ok(html.includes(name));
+    }
+    assert.deepEqual(model, before, "presentation does not modify marks or subjects");
+  }
+});

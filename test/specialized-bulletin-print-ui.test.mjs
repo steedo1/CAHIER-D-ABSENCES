@@ -162,13 +162,13 @@ test("EPC primary Arabic bulletins keep /10 visible on empty subject rows and sh
         .find(node => node.textContent === label);
       assert.ok(nativeArabic, level + ": custom Arabic subject uses explicit RTL shaping");
     }
-    // The new EPC-only behavior must not alter the already validated CE1/CE2 rendering.
+    // The EPC-only behavior must not alter another school’s rendering.
     await act(async () => root.render(React.createElement(Bulletin, {
-      model: makeModel("CE1", "القراءة", false), variant: "arabic",
+      model: { ...makeModel("CE1", "القراءة", false), school: { name: "Autre établissement", code: "OTHER" } }, variant: "arabic",
     })));
     assert.equal(container.querySelector("tbody tr .markCell")?.textContent, "",
       "CE1 blank rows retain their existing display");
-    assert.equal(container.querySelector('bdi[lang="ar"][dir="rtl"]'), null,
+    assert.equal(container.querySelector('tbody tr .subjectCell bdi[lang="ar"][dir="rtl"]') !== null, false,
       "CE1 Arabic label rendering is unchanged");
   } finally {
     await act(async () => root.unmount());

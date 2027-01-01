@@ -234,7 +234,7 @@ function Heading({ track, compact, ordinary }: { track: BulletinTrack; compact: 
   </div>;
 }
 
-function CourseTable({ program, compact }: { program: BulletinProgram; compact: boolean }) {
+function CourseTable({ program, compact, epcPrimary }: { program: BulletinProgram; compact: boolean; epcPrimary: boolean }) {
   // Only secondary-school report cards present disciplinary coefficients.
   const secondary = /^(secondaire|secondary)$/i.test(program.cycle.trim());
   const primaryTeachers = new Set(program.subjects.map(row => row.teacherName).filter(Boolean));
@@ -259,12 +259,14 @@ function CourseTable({ program, compact }: { program: BulletinProgram; compact: 
     </tr></thead>
     <tbody>
       {program.subjects.map(row => {
-        const nativeArabic = epcNativeSubjects && /[\u0600-\u06FF]/.test(row.name);
+        // Translation belongs to the school and primary Arabic track, not to
+        // the CM-specific typography toggle (CP1/CP2 also have native names).
+        const nativeArabic = epcPrimary && program.track === "arabic" && /\p{Script=Arabic}/u.test(row.name);
         const nativeFrench = nativeArabic ? epcNativeArabicSubjectFrenchLabel(row.name) : null;
         return <Fragment key={row.id}><tr>
         <td className={styles.subjectCell}>
           {nativeArabic && nativeFrench
-            ? <ArabicFrench arabic={row.arabicName || row.name} french={nativeFrench} />
+            ? <><bdi lang="ar" dir="rtl" className={styles.arabicText}>{row.arabicName || row.name}</bdi>{" "}<bdi lang="fr" dir="ltr" className={styles.nativeFrenchLabel}>({nativeFrench})</bdi></>
             : program.track === "arabic" && row.arabicName && /[\u0600-\u06FF]/.test(row.name)
             ? <bdi lang="ar" dir="rtl" className={styles.arabicText}>{row.arabicName}</bdi>
             : program.track === "arabic" && (row.arabicName || primaryArabicSubjectLabel(row.name))
@@ -348,7 +350,7 @@ function Signature({ name, title }: { name?: string | null; title: string }) {
   </div>;
 }
 
-function Panel({ program, compact, ordinary }: { program: BulletinProgram; compact: boolean; ordinary: boolean }) {
+function Panel({ program, compact, ordinary, epcPrimary }: { program: BulletinProgram; compact: boolean; ordinary: boolean; epcPrimary: boolean }) {
   const arabic = program.track === "arabic";
   const label = (ar: string, fr: string) => arabic ? <ArabicFrench arabic={ar} french={fr} /> : fr;
   const teachers = [...new Set(program.subjects.map(row => row.teacherName).filter(Boolean))];
@@ -356,7 +358,7 @@ function Panel({ program, compact, ordinary }: { program: BulletinProgram; compa
   return <section className={`${styles.program} ${program.track === "arabic" ? styles.arabicProgram : ""}`}>
     <Heading track={program.track} compact={compact} ordinary={ordinary}/>
     {teacher && (compact || teacher !== program.teacherName) && <div className={styles.programTeacher}>{label("المعلم", "Enseignant")} : {teacher}</div>}
-    <CourseTable program={program} compact={compact}/>
+    <CourseTable program={program} compact={compact} epcPrimary={epcPrimary}/>
     <Summary program={program} compact={compact} ordinary={ordinary}/>
     {program.primaryAnnual && <div className={styles.primaryAnnual}>
       <table aria-label="Récapitulatif annuel des compositions">
@@ -462,6 +464,7 @@ export default function FrancoArabicBulletin({
 
   const primary = programs.every(program => /^(primaire|primary)$/i.test(program.cycle.trim()));
   const compact = variant === "combined";
+  const epcPrimary = primary && model.school.code?.trim().toUpperCase() === "E020684";
   const context = programs[0];
   return <article className={`${styles.page} ${primary ? styles.primaryPage : ""} ${primary && programs.some(program => program.primaryAnnual) ? styles.passagePage : ""} ${printRoot ? "fa-report-print-root" : ""} ${compact ? styles.combinedPage : ""} ${variant === "arabic" ? styles.arabicOnlyPage : ""} ${variant === "ordinary" ? styles.ordinaryPage : ""}`}
     aria-label={`Bulletin ${variant}`}>
@@ -471,7 +474,7 @@ export default function FrancoArabicBulletin({
       {model.draft && <div className={styles.sampleTag} role="status">BROUILLON · NON VALIDÉ</div>}
       <Identity model={model} context={context}/>
       <div className={`${styles.panels} ${compact ? styles.twoPanels : ""}`}>
-        {programs.map(p=><Panel key={p.track} program={p} compact={compact} ordinary={variant === "ordinary"}/>)}
+        {programs.map(p=><Panel key={p.track} program={p} compact={compact} ordinary={variant === "ordinary"} epcPrimary={epcPrimary}/>)}
       </div>
       <Footer model={model} programs={programs} ordinary={variant === "ordinary"} directionStampPng={!model.sample && !model.draft ? directionStampPng : null}/>
     </div>

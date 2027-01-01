@@ -404,3 +404,6 @@
     zoom: .86 !important;
   }
 }
+
+/* Explicit Latin run so the translation remains legible in RTL/print contexts. */
+.nativeFrenchLabel { direction: ltr; unicode-bidi: isolate; display: inline; font: inherit; color: inherit; }

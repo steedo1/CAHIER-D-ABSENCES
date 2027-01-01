@@ -70,7 +70,9 @@ const EPC_NATIVE_SUBJECT_FRENCH: Readonly<Record<string, string>> = {
 };
 
 export function epcNativeArabicSubjectFrenchLabel(name: string): string | null {
-  const normalized = name.normalize("NFKC").trim().replace(/\s+/gu, " ");
+  const normalized = name.normalize("NFKC")
+    .replace(/[\u0610-\u061A\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u200C-\u200F\u061C]/gu, "")
+    .trim().replace(/\s+/gu, " ");
   return Object.prototype.hasOwnProperty.call(EPC_NATIVE_SUBJECT_FRENCH, normalized)
     ? EPC_NATIVE_SUBJECT_FRENCH[normalized] : null;
 }
