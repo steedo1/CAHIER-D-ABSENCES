@@ -107,3 +107,53 @@ test("EPC primary bulletin mobile preview fits screen and A4 print skips incompl
     await page.close();
   } finally { await browser.close(); }
 });
+
+
+test("EPC CM2: native Arabic subject labels regain French translations and fit on one A4", async () => {
+  const load = createFixtureRouteLoader(createMulticycleFixture(), null);
+  const Component = load("src/components/bulletins/FrancoArabicBulletin.tsx").default;
+  const names = ["Dictée", "Lecture du Coran", "Mémorisation du Coran", "Poème",
+    "Unicité divine (Tawhîd)", "التجويد", "التفسير", "الحديث", "الخط", "السيرة",
+    "الصرف", "الفقه", "القراءة", "النحو"];
+  const browser = await chromium.launch({ headless: true,
+    executablePath: process.env.CLASS_LIST_CHROMIUM_EXECUTABLE || undefined,
+    args: ["--no-sandbox", "--disable-gpu", "--no-zygote"] });
+  try {
+    for (const annual of [false, true]) {
+      const data = model(0, annual);
+      data.arabic.level = "CM2";
+      data.arabic.className = "CM2 — Arabe";
+      data.arabic.formatNativeArabicSubjectNames = true;
+      data.arabic.subjects = names.map((name,i) => ({
+        id: `native-${i}`, name, denominator: 10, average: 8, coefficient: null,
+        teacherName: `Enseignant fictif ${i % 7 + 1}`,
+      }));
+      const before = structuredClone(data);
+      const html = renderToStaticMarkup(React.createElement(Component, {model: data, variant: "arabic", directionStampPng: logo}));
+      assert.match(html, /Morphologie arabe/);
+      assert.match(html, /Hadith \(tradition prophétique\)/);
+      assert.match(html, /Grammaire arabe/);
+      assert.match(html, /8,00\/10/);
+      assert.deepEqual(data, before);
+      const other = structuredClone(data);
+      other.arabic.formatNativeArabicSubjectNames = false;
+      assert.doesNotMatch(renderToStaticMarkup(React.createElement(Component, {model: other, variant:"arabic"})), /Morphologie arabe/);
+      const page = await browser.newPage();
+      await page.setContent(`<!doctype html><html><meta charset="utf-8"><style>${css}</style><body><div class="fa-report-print-root specialized-print-root"><div class="specialized-document specialized-last-printable">${html}</div></div></body></html>`);
+      await page.waitForFunction(() => [...document.images].every(img => img.complete && img.naturalWidth > 0));
+      await page.emulateMedia({media:"print"});
+      const labels = page.locator(".epcNativeSubjects td.subjectCell");
+      assert.equal(await labels.count(), 14);
+      const sizes = await labels.nth(10).evaluate(element => ({
+        arabic: parseFloat(getComputedStyle(element.querySelector(":scope > bdi")).fontSize),
+        french: parseFloat(getComputedStyle(element).fontSize),
+      }));
+      assert.ok(sizes.arabic >= 13 && sizes.french >= 11);
+      const pdf = await page.pdf({preferCSSPageSize:true, printBackground:true});
+      const parser = new PDFParse({data:pdf}); const report = await parser.getText(); await parser.destroy();
+      assert.equal(report.pages.length, 1, "CM2: one A4 sheet even with translations, teachers and signatures");
+      assert.match(report.text, /Morphologie arabe/);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

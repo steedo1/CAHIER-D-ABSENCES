@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { ciPrimaryFrenchAppreciation } from "@/lib/primary-french-reference-ci";
 import styles from "./FrancoArabicBulletin.module.css";
-import { primaryArabicSubjectLabel, primaryArabicAppreciation } from "@/lib/primary-arabic-bulletin-labels";
+import { primaryArabicSubjectLabel, primaryArabicAppreciation, epcNativeArabicSubjectFrenchLabel } from "@/lib/primary-arabic-bulletin-labels";
 import { selectPrintablePrograms } from "@/lib/franco-arabic-print-layout";
 import { SCHOOL_TEACHING_DIRECTOR_TITLE } from "@/lib/school-teaching-signatories";
 
@@ -243,7 +243,8 @@ function CourseTable({ program, compact }: { program: BulletinProgram; compact: 
   const showPrimarySubjectScores = program.primarySubjectScores || program.ciPrimaryFrench ||
     program.showPrimarySubjectDenominator;
   const subjectTeachers = !secondary && primaryTeachers.size > 1;
-  return <table className={`${styles.marks} ${compact ? styles.compactMarks : ""} ${subjectTeachers ? styles.marksWithTeachers : ""}`}>
+  const epcNativeSubjects = program.track === "arabic" && program.formatNativeArabicSubjectNames === true;
+  return <table className={`${styles.marks} ${compact ? styles.compactMarks : ""} ${subjectTeachers ? styles.marksWithTeachers : ""} ${epcNativeSubjects ? styles.epcNativeSubjects : ""}`}>
     <thead><tr>
       <th scope="col" className={styles.subjectColumn}>{program.track === "arabic"
         ? <ArabicFrench arabic="المادة" french="Discipline" /> : "Discipline"}</th>
@@ -257,9 +258,14 @@ function CourseTable({ program, compact }: { program: BulletinProgram; compact: 
         ? <ArabicFrench arabic="ملاحظات" french="Observation" /> : "Observation"}</th>}
     </tr></thead>
     <tbody>
-      {program.subjects.map(row => <Fragment key={row.id}><tr>
+      {program.subjects.map(row => {
+        const nativeArabic = epcNativeSubjects && /[\u0600-\u06FF]/.test(row.name);
+        const nativeFrench = nativeArabic ? epcNativeArabicSubjectFrenchLabel(row.name) : null;
+        return <Fragment key={row.id}><tr>
         <td className={styles.subjectCell}>
-          {program.track === "arabic" && row.arabicName && /[\u0600-\u06FF]/.test(row.name)
+          {nativeArabic && nativeFrench
+            ? <ArabicFrench arabic={row.arabicName || row.name} french={nativeFrench} />
+            : program.track === "arabic" && row.arabicName && /[\u0600-\u06FF]/.test(row.name)
             ? <bdi lang="ar" dir="rtl" className={styles.arabicText}>{row.arabicName}</bdi>
             : program.track === "arabic" && (row.arabicName || primaryArabicSubjectLabel(row.name))
             ? <ArabicFrench arabic={row.arabicName || primaryArabicSubjectLabel(row.name)!} french={row.name} />
@@ -293,7 +299,8 @@ function CourseTable({ program, compact }: { program: BulletinProgram; compact: 
             {!compact && <td className={styles.observation}>Sous-matière</td>}
           </tr>
         ))}
-      </Fragment>)}
+      </Fragment>;
+      })}
     </tbody>
   </table>;
 }

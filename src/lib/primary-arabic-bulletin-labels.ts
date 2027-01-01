@@ -42,6 +42,39 @@ export function primaryArabicSubjectLabel(name: string): string | null {
   return SUBJECT_ARABIC[name.normalize("NFKC").trim().toLocaleLowerCase("fr")] || null;
 }
 
+// French equivalents of native Arabic names used on EPC's bilingual report cards.
+// Display only: preserve the exact Arabic subject identifier and stored marks.
+const EPC_NATIVE_SUBJECT_FRENCH: Readonly<Record<string, string>> = {
+  "الإملاء": "Dictée",
+  "التجويد": "Règles de lecture du Coran (Tajwid)",
+  "التفسير": "Interprétation du Coran (Tafsir)",
+  "الحديث": "Hadith (tradition prophétique)",
+  "الحديث النبوي": "Hadith (tradition prophétique)",
+  "الحساب": "Calcul",
+  "الخط": "Calligraphie",
+  "السيرة": "Biographie du Prophète (SAW)",
+  "السيرة النبوية": "Biographie du Prophète (SAW)",
+  "الصرف": "Morphologie arabe",
+  "تصريف الأفعال": "Conjugaison arabe",
+  "الفقه": "Jurisprudence islamique (Fiqh)",
+  "الفقه الإسلامي": "Jurisprudence islamique (Fiqh)",
+  "القرآن": "Coran",
+  "القرآن الكريم": "Coran",
+  "القراءة": "Lecture",
+  "النحو": "Grammaire arabe",
+  "حفظ القرآن": "Mémorisation du Saint Coran",
+  "حفظ القرآن الكريم": "Mémorisation du Saint Coran",
+  "قراءة القرآن": "Lecture du Saint Coran",
+  "قراءة القرآن الكريم": "Lecture du Saint Coran",
+  "المحفوظات": "Poème"
+};
+
+export function epcNativeArabicSubjectFrenchLabel(name: string): string | null {
+  const normalized = name.normalize("NFKC").trim().replace(/\s+/gu, " ");
+  return Object.prototype.hasOwnProperty.call(EPC_NATIVE_SUBJECT_FRENCH, normalized)
+    ? EPC_NATIVE_SUBJECT_FRENCH[normalized] : null;
+}
+
 export const EPC_PRIMARY_ARABIC_SUBJECT_COUNT = Object.keys(SUBJECT_ARABIC).length;
 
 // Institution-local presentation overrides. No grades or catalog names are changed.

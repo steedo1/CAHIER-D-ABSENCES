@@ -355,3 +355,52 @@
 .primaryPage.combinedPage.passagePage .summary { margin-top: .6mm; }
 .primaryPage.combinedPage.passagePage .appreciation { min-height: 6mm; margin: .6mm 1mm; padding: 1mm; }
 .primaryPage.combinedPage.passagePage .footer { margin-top: 1mm; }
+
+/* EPC CM1/CM2: enlarge only the subject labels, not the smaller teacher
+   captions, and keep the A4 rows compact without hiding any content. */
+.primaryPage .epcNativeSubjects td.subjectCell,
+.primaryPage.arabicOnlyPage .epcNativeSubjects td.subjectCell {
+  font-size: 8.4pt;
+  line-height: 1.12;
+}
+.primaryPage .epcNativeSubjects td.subjectCell > .arabicText,
+.primaryPage.arabicOnlyPage .epcNativeSubjects td.subjectCell > .arabicText {
+  font-size: 10pt;
+  line-height: 1.15;
+}
+.primaryPage .epcNativeSubjects td.subjectCell .subjectTeacher {
+  margin-top: 0;
+  line-height: 1.05;
+}
+.primaryPage .epcNativeSubjects td.subjectCell .subjectTeacher .arabicText {
+  font-size: 6.5pt;
+  line-height: 1.05;
+}
+.primaryPage.arabicOnlyPage .epcNativeSubjects th,
+.primaryPage.arabicOnlyPage .epcNativeSubjects td {
+  padding-top: .25mm;
+  padding-bottom: .25mm;
+}
+.primaryPage.combinedPage .epcNativeSubjects td.subjectCell { font-size: 7.9pt; }
+.primaryPage.combinedPage .epcNativeSubjects td.subjectCell > .arabicText { font-size: 9pt; }
+
+.primaryPage.combinedPage.passagePage .epcNativeSubjects td.subjectCell { font-size: 7.9pt; }
+.primaryPage.combinedPage.passagePage .epcNativeSubjects td.subjectCell > .arabicText { font-size: 9pt; }
+.primaryPage.combinedPage .epcNativeSubjects th,
+.primaryPage.combinedPage .epcNativeSubjects td { padding-top: .45mm; padding-bottom: .45mm; }
+/* A4: the extra official annual recap and bilingual names must stay on the
+   same sheet; apply uniform print scaling only to these EPC reports. */
+@media print {
+  .page.primaryPage.arabicOnlyPage:has(.epcNativeSubjects) {
+    width: 223.404mm !important;
+    zoom: .94 !important;
+  }
+  .page.primaryPage.combinedPage:has(.epcNativeSubjects) {
+    width: 228.261mm !important;
+    zoom: .92 !important;
+  }
+  .page.primaryPage.passagePage:has(.epcNativeSubjects) {
+    width: 244.186mm !important;
+    zoom: .86 !important;
+  }
+}
