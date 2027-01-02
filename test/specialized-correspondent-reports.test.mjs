@@ -23,9 +23,15 @@ test("the five Correspondant screens reuse specialized results only in opted-in 
     assert.match(src, /if \(loading\)/);
     assert.match(src, /if \(error\)/);
     assert.match(src, /if \(isBilingual\)/);
-    assert.ok(src.includes('mode="' + mode + '"'), path);
+    if (mode === "council") {
+      assert.match(src, /return <LegacyConseilClassePage bilingual \/>/);
+      assert.match(src, /specializedCouncilRows\(specialized, track\)/);
+      assert.match(src, /rawBulletin = \{ ok: true, class: rawBulletin.class, period: rawBulletin.period,/);
+      assert.match(src, /if \(!bilingual && isLastPeriod/);
+      assert.match(src, /specializedTrack \? it.source_rank/);
+    } else assert.ok(src.includes('mode="' + mode + '"'), path);
     assert.ok(src.includes("return <Legacy" + component + " />"), path);
-    assert.ok(src.includes("function Legacy" + component + "()"), path);
+    assert.ok(src.includes("function Legacy" + component + "("), path);
     assert.equal((src.match(/export default function/g) || []).length, 1, path);
   }
 });

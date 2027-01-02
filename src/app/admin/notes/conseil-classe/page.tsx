@@ -1,7 +1,10 @@
 // src/app/admin/notes/conseil-classe/page.tsx
 "use client";
 import { computeCouncilAppreciationText } from "@/lib/grades/council-appreciation";
-import SpecializedCorrespondentReports from "@/components/admin/SpecializedCorrespondentReports";
+import { specializedCouncilRows } from "@/lib/grades/specialized-council";
+import type { SpecializedBulletinPayload } from "@/lib/server/specialized-bulletin";
+import type { TeachingTrack } from "@/lib/school-cycles";
+import type { PrimaryEvent } from "@/lib/grades/primary-evaluation-events";
 import SchoolReportObservationsPanel from "@/components/admin/SchoolReportObservationsPanel";
 import { useBilingualCorrespondentMode } from "@/hooks/useBilingualCorrespondentMode";
 
@@ -111,6 +114,7 @@ type GradePeriod = {
   start_date: string;
   end_date: string;
   coeff: number | null;
+  primary_event_code?: string;
 };
 
 type InstitutionSettings = {
@@ -204,6 +208,7 @@ type BulletinItemBase = {
 
   per_subject: PerSubjectAvg[];
   general_avg: number | null;
+  source_rank?: number | null;
 
   // Couverture officielle renvoyée par l’API bulletin.
   // Nouvelle règle :
@@ -241,6 +246,8 @@ type BulletinItemWithRank = BulletinItemBase & {
 type BulletinResponse = {
   ok: boolean;
   is_csca?: boolean;
+  specializedTrack?: TeachingTrack;
+  specialized?: SpecializedBulletinPayload;
   subject_components?: { id: string; subject_id: string; label: string; short_label?: string | null }[];
   class: {
     id: string;
@@ -606,7 +613,7 @@ function computeRanksAndStats(res: BulletinResponse | null): EnrichedBulletin | 
 
     stats.highest = sortedForStats[0]?.general_avg ?? null;
     stats.lowest = sortedForStats[sortedForStats.length - 1]?.general_avg ?? null;
-    stats.classAvg = round2(sumAll / withAvg.length);
+    stats.classAvg = res.specializedTrack && withAvg.length !== itemsWithAvg.length ? null : round2(sumAll / withAvg.length);
   }
 
   // Nouvelle règle : une moyenne calculable, même partielle, est classable.
@@ -633,7 +640,7 @@ function computeRanksAndStats(res: BulletinResponse | null): EnrichedBulletin | 
     response: res,
     items: itemsWithAvg.map((it) => ({
       ...it,
-      rank: rankByStudent.get(it.student_id) ?? null,
+      rank: res.specializedTrack ? it.source_rank ?? null : rankByStudent.get(it.student_id) ?? null,
     })),
     stats,
   };
@@ -980,12 +987,13 @@ export default function ConseilClassePage() {
     Le type de l’établissement n’a pas pu être vérifié : {error}
   </p>;
   if (isBilingual) {
-    return <SpecializedCorrespondentReports mode="council" />;
+    return <LegacyConseilClassePage bilingual />;
   }
   return <LegacyConseilClassePage />;
 }
 
-function LegacyConseilClassePage() {
+function LegacyConseilClassePage({ bilingual = false }: { bilingual?: boolean }) {
+  const [councilTrack, setCouncilTrack] = useState<TeachingTrack>("french");
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [classesLoading, setClassesLoading] = useState(false);
 
@@ -1038,7 +1046,7 @@ function LegacyConseilClassePage() {
     [conductSummary?.is_csca, institution]
   );
   // Détecter les cohortes réellement inscrites, indépendamment de l'établissement.
-  const candidateSeries = useMemo(() => possibleCouncilSeries(classes.find(c => c.id === selectedClassId)), [classes, selectedClassId]);
+  const candidateSeries = useMemo(() => bilingual ? [] : possibleCouncilSeries(classes.find(c => c.id === selectedClassId)), [classes, selectedClassId, bilingual]);
   const rosterReady = councilSeriesRoster?.classId === selectedClassId;
   const seriesRosterLoading = candidateSeries.length > 0 && !rosterReady;
   const seriesRosterError = candidateSeries.length > 0 && rosterReady ? councilSeriesRoster?.error : undefined;
@@ -1155,15 +1163,18 @@ function LegacyConseilClassePage() {
   }, [selectedClassId, classes]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const run = async () => {
       try {
         setPeriodsLoading(true);
+        setPeriods([]);
         const params = new URLSearchParams();
         if (selectedAcademicYear) params.set("academic_year", selectedAcademicYear);
         if (selectedClassId) params.set("class_id", selectedClassId);
         const qs = params.toString();
         const url = "/api/admin/institution/grading-periods" + (qs ? `?${qs}` : "");
-        const res = await fetch(url, { cache: "no-store" });
+        const res = await fetch(url, { cache: "no-store", signal: controller.signal });
+        if (controller.signal.aborted) return;
 
         if (!res.ok) {
           setPeriods([]);
@@ -1176,16 +1187,33 @@ function LegacyConseilClassePage() {
           : Array.isArray(json.items)
           ? json.items
           : [];
-        setPeriods(items);
+        // Primary schools may use compositions instead of the secondary
+        // period calendar. Use only server-configured printable events.
+        const cls = classes.find(c => c.id === selectedClassId);
+        const level = String(cls?.level || cls?.label || "").replace(/[\s.-]/g, "").toUpperCase();
+        if (bilingual && selectedClassId && selectedAcademicYear &&
+            !items.length && /^(CP[12]|CE[12]|CM[12])$/.test(level)) {
+          const eventParams = new URLSearchParams({ academic_year: selectedAcademicYear, class_id: selectedClassId });
+          const eventsRes = await fetch("/api/admin/institution/primary-evaluation-events?" + eventParams, { cache: "no-store", signal: controller.signal });
+          if (!eventsRes.ok) throw new Error("Calendrier des compositions indisponible.");
+          const { events } = await eventsRes.json() as { events?: PrimaryEvent[] };
+          if (controller.signal.aborted) return;
+          setPeriods((events || []).filter(event => event.printBulletin && event.levels.some(item => item === level))
+            .map(event => ({ id: "MCPE:" + event.code, academic_year: selectedAcademicYear,
+              code: event.code, label: event.label, short_label: event.label, start_date: event.date,
+              end_date: event.date, coeff: null, primary_event_code: event.code })));
+        } else setPeriods(items);
       } catch (e) {
+        if (controller.signal.aborted) return;
         console.error(e);
         setPeriods([]);
       } finally {
-        setPeriodsLoading(false);
+        if (!controller.signal.aborted) setPeriodsLoading(false);
       }
     };
     run();
-  }, [selectedAcademicYear, selectedClassId]);
+    return () => controller.abort();
+  }, [selectedAcademicYear, selectedClassId, bilingual, classes]);
 
   const academicYears = useMemo(() => {
     const s = new Set<string>();
@@ -1357,15 +1385,20 @@ function LegacyConseilClassePage() {
       if (effectiveAcademicYear) params.set("academic_year", effectiveAcademicYear);
       if (effectivePeriodCode) params.set("period_code", effectivePeriodCode);
       if (selectedPeriod?.id) {
-        params.set("grading_period_id", selectedPeriod.id);
+        if (selectedPeriod.primary_event_code) {
+          params.set("primary_event_code", selectedPeriod.primary_event_code);
+        } else {
+          params.set("grading_period_id", selectedPeriod.id);
+          if (bilingual) params.set("period_id", selectedPeriod.id);
+        }
         params.set("from", selectedPeriod.start_date);
         params.set("to", selectedPeriod.end_date);
       }
 
       const [activeIdsForClass, resBulletin, resConduct, resAffectations] = await Promise.all([
-        fetchActiveStudentIdsForClass(selectedClassId),
+        bilingual ? Promise.resolve(null) : fetchActiveStudentIdsForClass(selectedClassId),
         fetch(`/api/admin/grades/bulletin?${params.toString()}`, { cache: "no-store" }),
-        fetch(`/api/admin/conduite/averages?${params.toString()}`, { cache: "no-store" }),
+        bilingual ? Promise.resolve(null) : fetch(`/api/admin/conduite/averages?${params.toString()}`, { cache: "no-store" }),
         fetch(`/api/admin/affectations/current`, { cache: "no-store" }),
       ]);
 
@@ -1376,10 +1409,23 @@ function LegacyConseilClassePage() {
         );
       }
 
-      const rawBulletin = (await resBulletin.json()) as BulletinResponse;
+      let rawBulletin = (await resBulletin.json()) as BulletinResponse;
       if (!rawBulletin.ok) throw new Error("Réponse bulletin invalide.");
 
-      const activeBulletin = filterBulletinByActiveStudents(rawBulletin, activeIdsForClass);
+      if (bilingual) {
+        const specialized = rawBulletin.specialized;
+        if (!specialized || specialized.engine !== "specialized") {
+          throw new Error("Le moteur officiel spécialisé n'est pas activé pour cette classe.");
+        }
+        const track = specialized.programs.includes(councilTrack) ? councilTrack
+          : specialized.programs.length === 1 ? specialized.programs[0] : councilTrack;
+        const { subjects, items } = specializedCouncilRows(specialized, track);
+        if (!items.length) throw new Error("Aucun élève inscrit dans cet enseignement.");
+        setCouncilTrack(track);
+        rawBulletin = { ok: true, class: rawBulletin.class, period: rawBulletin.period,
+          specializedTrack: track, subjects, items };
+      }
+      const activeBulletin = bilingual ? rawBulletin : filterBulletinByActiveStudents(rawBulletin, activeIdsForClass);
       const requiredSeries = councilSeriesChoices;
       // Les effectifs réels du roster commandent la séparation, pas la configuration par défaut.
       // L'API doit également fournir la série individuelle pour garantir le bon barème.
@@ -1401,13 +1447,13 @@ function LegacyConseilClassePage() {
       if (series && json.items.length === 0) {
         throw new Error("Aucun élève actif trouvé dans cette série pédagogique.");
       }
-      const councilActiveIds = series
+      const councilActiveIds = series || bilingual
         ? new Set(json.items.map(item => item.student_id))
         : activeIdsForClass;
       setActiveStudentIds(councilActiveIds ? Array.from(councilActiveIds) : []);
       setBulletinRaw(json);
 
-      if (resConduct.ok) {
+      if (resConduct?.ok) {
         try {
           const conductJson = (await resConduct.json()) as ConductSummaryResponse;
           if (conductJson && Array.isArray(conductJson.items)) {
@@ -1448,7 +1494,7 @@ function LegacyConseilClassePage() {
         sortedPeriods.length > 0 &&
         sortedPeriods[sortedPeriods.length - 1]?.id === selectedPeriodId;
 
-      if (isLastPeriod && sortedPeriods.length > 0) {
+      if (!bilingual && isLastPeriod && sortedPeriods.length > 0) {
         setYearRecapLoading(true);
         try {
           const storedDecisionsPromise =
@@ -1892,10 +1938,10 @@ function LegacyConseilClassePage() {
   );
 
   const isLastSelectedPeriod = useMemo(() => {
-    if (!selectedPeriodId) return false;
+    if (bilingual || !selectedPeriodId) return false;
     if (sortedAcademicPeriods.length === 0) return annualMode;
     return sortedAcademicPeriods[sortedAcademicPeriods.length - 1]?.id === selectedPeriodId;
-  }, [selectedPeriodId, sortedAcademicPeriods, annualMode]);
+  }, [selectedPeriodId, sortedAcademicPeriods, annualMode, bilingual]);
 
   const annualPeriods = useMemo(
     () => (isLastSelectedPeriod ? sortedAcademicPeriods : []),
@@ -2403,8 +2449,10 @@ function LegacyConseilClassePage() {
     [classes, selectedClassId]
   );
 
-  const currentClassLabel =
-    bulletinRaw?.class?.label || currentClass?.label || currentClass?.name || "Classe";
+  const baseClassLabel = bulletinRaw?.class?.label || currentClass?.label || currentClass?.name || "Classe";
+  const currentClassLabel = bulletinRaw?.specializedTrack
+    ? baseClassLabel + (bulletinRaw.specializedTrack === "french" ? " — Enseignement français" : " — Enseignement arabe")
+    : baseClassLabel;
 
   const currentAcademicYear =
     selectedAcademicYear ||
@@ -2562,6 +2610,7 @@ function LegacyConseilClassePage() {
               <h1 className="text-xl font-semibold text-slate-900">Procès-verbal du conseil de classe</h1>
               <p className="text-sm text-slate-600">
                 Version impression optimisée, très proche du modèle papier, sans pages parasites.
+                {bilingual && " Un procès-verbal par enseignement, résultats publiés exprimés sur 20."}
               </p>
             </div>
 
@@ -2587,6 +2636,16 @@ function LegacyConseilClassePage() {
             </div>
           </div>
 
+          {bilingual ? (
+            <div className="mt-4 max-w-lg">
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-500" htmlFor="council-class">Classe</label>
+              <Select id="council-class" value={selectedClassId} disabled={classesLoading || loading}
+                onChange={e => changeEducationScope({ ...educationScope, classId: e.target.value })}>
+                <option value="">Sélectionner la classe…</option>
+                {filteredClasses.map(cls => <option key={cls.id} value={cls.id}>{cls.label || cls.name || cls.level}</option>)}
+              </Select>
+            </div>
+          ) : (
           <EducationScopeFilter
             value={educationScope}
             onChange={changeEducationScope}
@@ -2595,8 +2654,17 @@ function LegacyConseilClassePage() {
             title="Contexte du conseil de classe"
             className="mt-4"
           />
+          )}
 
           <div className="mt-4 grid gap-3 md:grid-cols-6">
+            {bilingual && <div className="md:col-span-2">
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-500" htmlFor="council-track">Enseignement</label>
+              <Select id="council-track" value={councilTrack} disabled={loading}
+                onChange={e => { resetCouncilPreview(); setCouncilTrack(e.target.value as TeachingTrack); }}>
+                <option value="french">Enseignement français</option>
+                <option value="arabic">Enseignement arabe</option>
+              </Select>
+            </div>}
             {seriesRosterLoading && <p className="md:col-span-2 text-sm text-slate-500">Vérification des séries pédagogiques…</p>}
             {seriesRosterError && <p role="alert" className="md:col-span-2 text-sm text-rose-700">{seriesRosterError}</p>}
             {councilSeriesChoices.length > 0 && (
@@ -2638,7 +2706,7 @@ function LegacyConseilClassePage() {
               <label className="mb-1 block text-xs font-semibold uppercase text-slate-500">Période</label>
               <Select
                 value={selectedPeriodId}
-                onChange={(e) => setSelectedPeriodId(e.target.value)}
+                onChange={(e) => { resetCouncilPreview(); setSelectedPeriodId(e.target.value); }}
                 disabled={loading || decisionSaving || periodsLoading || filteredPeriods.length === 0}
               >
                 <option value="">{filteredPeriods.length === 0 ? "Aucune période" : "Sélectionner…"}</option>
@@ -2709,7 +2777,7 @@ function LegacyConseilClassePage() {
             </div>
           ) : null}
 
-          {bulletinRaw && selectedClassId && selectedPeriodId && selectedAcademicYear ? (
+          {bulletinRaw && selectedClassId && selectedPeriodId && selectedAcademicYear && !selectedPeriod?.primary_event_code ? (
             <SchoolReportObservationsPanel
               classId={selectedClassId}
               academicYear={selectedAcademicYear}
@@ -2934,6 +3002,11 @@ function LegacyConseilClassePage() {
                 </div>
               </div>
 
+              {bulletinRaw.specializedTrack && <p className="mt-2 text-xs">
+                Moyennes et statistiques exprimées sur 20 pour ce procès-verbal uniquement.
+                Les rangs sont ceux du moteur pédagogique de l’enseignement sélectionné. Les distinctions sont des propositions. Les décisions annuelles restent hors de ce procès-verbal.
+                {councilRows.some(row => row.general_avg === null) && " Résultats incomplets : les moyennes non validées restent NC."}
+              </p>}
               <div className="mt-3">
                 <OfficialBand>Compte rendu</OfficialBand>
                 <table className="pv-grid-table mt-1 pv-mini">
@@ -2945,23 +3018,23 @@ function LegacyConseilClassePage() {
                     <tr>
                       <OfficialTd>Filles</OfficialTd>
                       <OfficialTd center>{summaryCounts.girls}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.girlsRep}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.girlsAff}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.girlsNonAff}</OfficialTd>
+                      <OfficialTd center>{bulletinRaw.specializedTrack ? "—" : summaryCounts.girlsRep}</OfficialTd>
+                      <OfficialTd center>{bulletinRaw.specializedTrack ? "—" : summaryCounts.girlsAff}</OfficialTd>
+                      <OfficialTd center>{bulletinRaw.specializedTrack ? "—" : summaryCounts.girlsNonAff}</OfficialTd>
                     </tr>
                     <tr>
                       <OfficialTd>Garçons</OfficialTd>
                       <OfficialTd center>{summaryCounts.boys}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.boysRep}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.boysAff}</OfficialTd>
-                      <OfficialTd center>{summaryCounts.boysNonAff}</OfficialTd>
+                      <OfficialTd center>{bulletinRaw.specializedTrack ? "—" : summaryCounts.boysRep}</OfficialTd>
+                      <OfficialTd center>{bulletinRaw.specializedTrack ? "—" : summaryCounts.boysAff}</OfficialTd>
+                      <OfficialTd center>{bulletinRaw.specializedTrack ? "—" : summaryCounts.boysNonAff}</OfficialTd>
                     </tr>
                     <tr>
                       <OfficialTd strong>Total</OfficialTd>
                       <OfficialTd center strong>{summaryCounts.total}</OfficialTd>
-                      <OfficialTd center strong>{summaryCounts.totalRep}</OfficialTd>
-                      <OfficialTd center strong>{summaryCounts.totalAff}</OfficialTd>
-                      <OfficialTd center strong>{summaryCounts.totalNonAff}</OfficialTd>
+                      <OfficialTd center strong>{bulletinRaw.specializedTrack ? "—" : summaryCounts.totalRep}</OfficialTd>
+                      <OfficialTd center strong>{bulletinRaw.specializedTrack ? "—" : summaryCounts.totalAff}</OfficialTd>
+                      <OfficialTd center strong>{bulletinRaw.specializedTrack ? "—" : summaryCounts.totalNonAff}</OfficialTd>
                     </tr>
                   </tbody>
                 </table>
